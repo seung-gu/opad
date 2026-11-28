@@ -4,7 +4,8 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from adapter.inbound.api.dependencies import get_article_repo, get_job_queue, get_vocab_repo
+from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_article_repo, get_services, get_vocab_repo
 from adapter.inbound.api.models import (
     ArticleListResponse,
     ArticleResponse,
@@ -17,10 +18,8 @@ from adapter.inbound.api.models import (
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import DomainError, DuplicateArticleError, EnqueueError
-from port.outbound.job_queue import JobQueuePort
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.vocabulary import VocabularyRepository
-from services.article_submission_service import submit_generation
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +125,7 @@ async def generate_article(
     request: GenerateRequest,
     force: bool = False,
     current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
-    job_queue: JobQueuePort = Depends(get_job_queue),
+    services: ApiServices = Depends(get_services),
 ):
     """Create article and start generation (unified endpoint)."""
     inputs = ArticleInputs(
@@ -138,7 +136,7 @@ async def generate_article(
     )
 
     try:
-        article = submit_generation(inputs, current_user.id, repo, job_queue, force)
+        article = services.article_submission.submit_generation(inputs, current_user.id, force)
     except DuplicateArticleError as e:
         existing_job = None
         if e.job_data:

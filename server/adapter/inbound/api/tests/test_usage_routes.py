@@ -3,7 +3,7 @@
 import unittest
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -281,9 +281,13 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        from adapter.inbound.api.dependencies import get_dictionary_port, get_llm_port
+        from adapter.inbound.api.api_services import ApiServices
+        from adapter.inbound.api.dependencies import get_services
         from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
         from adapter.outbound.fake.llm import FakeLLMAdapter
+        from port.inbound.article_submission import ArticleSubmissionServicePort
+        from port.inbound.auth import AuthServicePort
+        from services.dictionary_service import DictionaryService
 
         self.client = TestClient(app)
         self.mock_user = UserResponse(
@@ -294,10 +298,13 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             updated_at=datetime.now(timezone.utc),
             provider="email",
         )
-        self._get_dictionary_port = get_dictionary_port
-        self._get_llm_port = get_llm_port
-        self._fake_dict = FakeDictionaryAdapter
-        self._fake_llm = FakeLLMAdapter
+        self._get_services = get_services
+        self._services = lambda token_repo: ApiServices(
+            auth=create_autospec(AuthServicePort, instance=True),
+            dictionary=DictionaryService(FakeDictionaryAdapter(), FakeLLMAdapter(), token_usage_repo=token_repo),
+            article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
+        )
+        self.mock_repo = MagicMock()
 
     def tearDown(self):
         """Clean up dependency overrides."""
@@ -306,12 +313,11 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
     def _setup_overrides(self):
         """Set up common dependency overrides."""
         app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
-        app.dependency_overrides[self._get_dictionary_port] = lambda: self._fake_dict()
-        app.dependency_overrides[self._get_llm_port] = lambda: self._fake_llm()
+        app.dependency_overrides[self._get_services] = lambda: self._services(self.mock_repo)
 
-    @patch("services.dictionary_service.lookup")
-    def test_dictionary_search_calls_lookup_with_token_repo(self, mock_lookup):
-        """Test that dictionary search passes token_usage_repo and user_id to lookup."""
+    @patch("services.dictionary_service.DictionaryService.lookup")
+    def test_dictionary_search_calls_lookup_with_user_id(self, mock_lookup):
+        """Test that dictionary search passes the user_id to lookup (the token repo is in the service)."""
         self._setup_overrides()
 
         mock_lookup.return_value = LookupResult(
@@ -319,22 +325,18 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             definition="a procedure",
         )
 
-        mock_repo = MagicMock()
-        app.dependency_overrides[get_token_usage_repo] = lambda: mock_repo
-
         response = self.client.post(
             "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
         )
 
         assert response.status_code == 200
 
-        # Verify lookup was called with token_usage_repo and user_id
+        # Verify lookup was called with user_id
         mock_lookup.assert_called_once()
         call_kwargs = mock_lookup.call_args[1]
-        assert call_kwargs["token_usage_repo"] == mock_repo
         assert call_kwargs["user_id"] == "test-user-123"
 
-    @patch("services.dictionary_service.lookup")
+    @patch("services.dictionary_service.DictionaryService.lookup")
     def test_dictionary_search_passes_article_id_to_lookup(self, mock_lookup):
         """Test that article_id from request is passed to lookup."""
         self._setup_overrides()
@@ -343,9 +345,6 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             lemma="word",
             definition="meaning",
         )
-
-        mock_repo = MagicMock()
-        app.dependency_overrides[get_token_usage_repo] = lambda: mock_repo
 
         response = self.client.post(
             "/dictionary/search",
@@ -361,7 +360,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
         call_kwargs = mock_lookup.call_args[1]
         assert call_kwargs["article_id"] == "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 
-    @patch("services.dictionary_service.lookup")
+    @patch("services.dictionary_service.DictionaryService.lookup")
     def test_dictionary_search_returns_correct_response(self, mock_lookup):
         """Test that lookup result is correctly mapped to SearchResponse."""
         self._setup_overrides()
@@ -373,9 +372,6 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             level="A1",
             grammar=GrammaticalInfo(pos="verb"),
         )
-
-        mock_repo = MagicMock()
-        app.dependency_overrides[get_token_usage_repo] = lambda: mock_repo
 
         response = self.client.post(
             "/dictionary/search", json={"word": "gehen", "sentence": "Ich gehe nach Hause.", "language": "German"}

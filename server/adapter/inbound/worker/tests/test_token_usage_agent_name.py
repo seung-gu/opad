@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from domain.model.token_usage import LLMCallResult
-from services.token_usage_service import track_agent_usage
+from services.token_usage_service import TokenUsageService
 
 
 class TestAgentNameHandling(unittest.TestCase):
@@ -40,8 +40,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -69,8 +68,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -97,8 +95,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -125,8 +122,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -153,8 +149,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -201,8 +196,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -234,8 +228,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -262,8 +255,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -295,8 +287,7 @@ class TestAgentNameHandling(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,

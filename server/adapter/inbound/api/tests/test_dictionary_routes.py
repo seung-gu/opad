@@ -4,14 +4,15 @@ import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
 
 from fastapi.testclient import TestClient
 
-from adapter.inbound.api.dependencies import get_dictionary_port, get_llm_port, get_nlp_port, get_token_usage_repo
+from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_services
 from adapter.inbound.api.main import app
 from adapter.inbound.api.models import UserResponse
 from adapter.inbound.api.security import get_current_user_required
@@ -20,6 +21,9 @@ from adapter.outbound.fake.llm import FakeLLMAdapter
 from adapter.outbound.fake.nlp import FakeNLPAdapter
 from domain.model.token_usage import LLMCallResult
 from domain.model.vocabulary import GrammaticalInfo, LookupResult
+from port.inbound.article_submission import ArticleSubmissionServicePort
+from port.inbound.auth import AuthServicePort
+from services.dictionary_service import DictionaryService
 
 
 def mock_token_stats() -> LLMCallResult:
@@ -45,7 +49,7 @@ def _make_result(
     level=None,
     examples=None,
 ) -> LookupResult:
-    """Create a LookupResult matching dictionary_service.lookup() output."""
+    """Create a LookupResult matching DictionaryService.lookup() output."""
     return LookupResult(
         lemma=lemma,
         definition=definition,
@@ -85,12 +89,15 @@ class TestSearchWordRoute(unittest.TestCase):
     def _setup_overrides(self):
         """Set up common dependency overrides for authenticated requests."""
         app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
-        app.dependency_overrides[get_token_usage_repo] = lambda: self.mock_token_repo
-        app.dependency_overrides[get_dictionary_port] = lambda: FakeDictionaryAdapter()
-        app.dependency_overrides[get_llm_port] = lambda: FakeLLMAdapter()
-        app.dependency_overrides[get_nlp_port] = lambda: FakeNLPAdapter()
+        app.dependency_overrides[get_services] = lambda: ApiServices(
+            auth=create_autospec(AuthServicePort, instance=True),
+            dictionary=DictionaryService(
+                FakeDictionaryAdapter(), FakeLLMAdapter(), FakeNLPAdapter(), self.mock_token_repo
+            ),
+            article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
+        )
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_success_with_valid_json(self, mock_lookup):
         """Test successful word search with valid JSON response from LLM."""
         self._setup_overrides()
@@ -119,7 +126,7 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertIsNone(data["conjugations"])
         self.assertEqual(data["level"], "B1")
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_success_without_related_words(self, mock_lookup):
         """Test successful word search when LLM doesn't return related_words."""
         self._setup_overrides()
@@ -144,7 +151,7 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertIsNone(data["conjugations"])
         self.assertIsNone(data["level"])
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_fallback_on_json_parse_failure(self, mock_lookup):
         """Test fallback behavior when JSON parsing fails."""
         self._setup_overrides()
@@ -164,7 +171,7 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertEqual(data["lemma"], "test")
         self.assertEqual(data["definition"], "This is a simple definition without JSON")
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_truncates_long_non_json_response(self, mock_lookup):
         """Test that long non-JSON responses are truncated."""
         self._setup_overrides()
@@ -219,7 +226,7 @@ class TestSearchWordRoute(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_handles_llm_timeout_error(self, mock_lookup):
         """Test handling of LLM timeout errors."""
         from port.outbound.llm import LLMTimeoutError
@@ -234,7 +241,7 @@ class TestSearchWordRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 504)
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_handles_llm_api_error(self, mock_lookup):
         """Test handling of LLM API errors."""
         from port.outbound.llm import LLMError
@@ -249,7 +256,7 @@ class TestSearchWordRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 502)
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_with_verb_conjugations(self, mock_lookup):
         """Test word search for verb with conjugations."""
         self._setup_overrides()
@@ -277,7 +284,7 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertEqual(data["conjugations"]["participle"], "gegangen")
         self.assertEqual(data["level"], "A1")
 
-    @patch("services.dictionary_service.lookup")
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_with_german_noun_gender(self, mock_lookup):
         """Test word search for German noun with gender."""
         self._setup_overrides()

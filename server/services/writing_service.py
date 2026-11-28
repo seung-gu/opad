@@ -1,7 +1,7 @@
 """Writing rules — how an article should be written, and the check that it was.
 
-get_writing_guide() gives the rules as text for whoever writes (the rewriter,
-the reviewer, outside writers over MCP). check_article() verifies the rules code
+WritingService.get_writing_guide() gives the rules as text for whoever writes (the rewriter,
+the reviewer, outside writers over MCP). WritingService.check_article() verifies the rules code
 can verify. They sit together so a rule and its check change together.
 
 No LLM and no I/O. The rules were moved from the CrewAI prompts in
@@ -9,10 +9,11 @@ adapter/outbound/crew/config/tasks.yaml, which stay as they are while both paths
 """
 
 import re
-from dataclasses import dataclass, field
 
 from domain.model.article import SourceInfo
 from domain.model.cefr import Level
+from domain.model.writing import CheckResult
+from port.inbound.writing import WritingServicePort
 
 _LEVEL_NOTES: dict[Level, str] = {
     "A1": "very common words and short, simple sentences in the present tense",
@@ -22,37 +23,6 @@ _LEVEL_NOTES: dict[Level, str] = {
     "C1": "academic and idiomatic vocabulary with complex, varied sentence structures",
     "C2": "literary and nuanced vocabulary with no simplification of structure",
 }
-
-
-def get_writing_guide(language: str, level: Level | None = None, length: str | None = None) -> str:
-    """Return the writing rules as text. Lines about level and length are left out when not given.
-
-    A level outside A1-C2 counts as no level, as in CEFRLevel.
-    """
-    rules = [f"Write the article in {language}."]
-    level_note = _LEVEL_NOTES.get(level)
-    if level_note:
-        rules.append(
-            f"Match CEFR level {level}: use {level_note}. "
-            "Simplify sentence structures while keeping the original meaning and key information."
-        )
-    if length:
-        rules.append(
-            f"Aim for about {length} words. If the original article is shorter, keep it short. "
-            "Do not pad it to reach the target length."
-        )
-    rules += [
-        "Make the text engaging and educational, suitable as reading material for language learners.",
-        "If a list of words the learner already knows is given, prefer those words where they fit naturally. "
-        "Do not force words that do not fit.",
-        "Never invent information that is not in the original article. Keep the main facts, context and details.",
-        "Keep direct quotes from people exactly as they are written in the original.",
-        "Structure the text with markdown headings. Write the body as plain text: "
-        "no bold, italics, backticks or any other formatting to mark words.",
-        "Do not add a vocabulary list, a key-words section or a glossary.",
-        "Do not write a source section. It is added afterwards.",
-    ]
-    return "\n".join(f"- {rule}" for rule in rules)
 
 
 # How far the word count may be from the target before it is worth a warning.
@@ -83,28 +53,6 @@ _VOCAB_SECTION = re.compile(
 )
 
 
-@dataclass(frozen=True)
-class CheckResult:
-    """Result of checking an article. ok is False when anything in issues blocks it."""
-
-    issues: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return not self.issues
-
-
-def check_article(text: str, length: str | None = None, source: SourceInfo | None = None) -> CheckResult:
-    """Check an article against the rules. Issue texts are written for an LLM to read and fix."""
-    issues = _format_issues(text)
-    if _VOCAB_SECTION.search(text):
-        issues.append("The text has a vocabulary list or glossary section. Remove it.")
-    if not _has_source(source):
-        issues.append("The source is missing. Give the name of the publication or the URL of the original article.")
-    return CheckResult(issues=issues, warnings=_length_warnings(text, length))
-
-
 def _format_issues(text: str) -> list[str]:
     issues = []
     if _BOLD.search(text):
@@ -127,3 +75,44 @@ def _length_warnings(text: str, length: str | None) -> list[str]:
     if abs(words - target) <= target * _LENGTH_TOLERANCE:
         return []
     return [f"The text has {words} words; the target is about {target}."]
+
+
+class WritingService(WritingServicePort):
+    def get_writing_guide(self, language: str, level: Level | None = None, length: str | None = None) -> str:
+        """Return the writing rules as text. Lines about level and length are left out when not given.
+
+        A level outside A1-C2 counts as no level, as in CEFRLevel.
+        """
+        rules = [f"Write the article in {language}."]
+        level_note = _LEVEL_NOTES.get(level)
+        if level_note:
+            rules.append(
+                f"Match CEFR level {level}: use {level_note}. "
+                "Simplify sentence structures while keeping the original meaning and key information."
+            )
+        if length:
+            rules.append(
+                f"Aim for about {length} words. If the original article is shorter, keep it short. "
+                "Do not pad it to reach the target length."
+            )
+        rules += [
+            "Make the text engaging and educational, suitable as reading material for language learners.",
+            "If a list of words the learner already knows is given, prefer those words where they fit naturally. "
+            "Do not force words that do not fit.",
+            "Never invent information that is not in the original article. Keep the main facts, context and details.",
+            "Keep direct quotes from people exactly as they are written in the original.",
+            "Structure the text with markdown headings. Write the body as plain text: "
+            "no bold, italics, backticks or any other formatting to mark words.",
+            "Do not add a vocabulary list, a key-words section or a glossary.",
+            "Do not write a source section. It is added afterwards.",
+        ]
+        return "\n".join(f"- {rule}" for rule in rules)
+
+    def check_article(self, text: str, length: str | None = None, source: SourceInfo | None = None) -> CheckResult:
+        """Check an article against the rules. Issue texts are written for an LLM to read and fix."""
+        issues = _format_issues(text)
+        if _VOCAB_SECTION.search(text):
+            issues.append("The text has a vocabulary list or glossary section. Remove it.")
+        if not _has_source(source):
+            issues.append("The source is missing. Give the name of the publication or the URL of the original article.")
+        return CheckResult(issues=issues, warnings=_length_warnings(text, length))

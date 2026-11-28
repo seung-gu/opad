@@ -33,7 +33,7 @@ class SenseResult:
 class LookupResult:
     """Immutable result of a dictionary lookup (Value Object).
 
-    Returned by dictionary_service.lookup() to provide a typed contract
+    Returned by DictionaryService.lookup() to provide a typed contract
     instead of a raw dict.
     """
 
