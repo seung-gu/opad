@@ -25,8 +25,8 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
-      - run: uv run --locked --only-dev ruff check .
-      - run: uv run --locked --only-dev ruff format --check .
+      - run: uv run --locked --only-dev --no-build ruff check .
+      - run: uv run --locked --only-dev --no-build ruff format --check .
 
   pytest:
     name: pytest
@@ -40,9 +40,8 @@ jobs:
         with:
           enable-cache: true
       # Tests import both api (fastapi, jose, bcrypt) and worker (crewai, trafilatura) code.
-      # No --no-build: pypika (crewai -> chromadb) ships only an sdist. Deps come from the locked uv.lock.
-      - run: uv sync --locked --extra api --extra worker
-      - run: uv run --locked pytest server -q
+      - run: uv sync --locked --no-build --no-install-project --extra api --extra worker
+      - run: uv run --no-sync --no-build pytest server -q
 
   api-types:
     name: API types up to date
@@ -50,13 +49,15 @@ jobs:
     timeout-minutes: 15
     env:
       JWT_SECRET_KEY: ci-only # main.py requires it at import; only used to build the spec
+      UV_NO_SYNC: "1" # the uv run inside pnpm export:openapi uses the env synced below as is
+      UV_NO_BUILD: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
       # The api extra pulls torch through stanza, which the export never imports. Slow on a cold cache.
-      - run: uv sync --locked --extra api
+      - run: uv sync --locked --no-build --no-install-project --extra api
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
