@@ -13,6 +13,7 @@ dependencies = [
     "litellm>=1.50.0",
     "tenacity>=9.0.0",
     "json-repair",
+    "fastmcp>=3.4.11,<4",
 ]
 
 [project.optional-dependencies]
