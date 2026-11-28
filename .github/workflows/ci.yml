@@ -40,6 +40,7 @@ jobs:
         with:
           enable-cache: true
       # Tests import both api (fastapi, jose, bcrypt) and worker (crewai, trafilatura) code.
+      # No --no-build: pypika (crewai -> chromadb) ships only an sdist. Deps come from the locked uv.lock.
       - run: uv sync --locked --extra api --extra worker
       - run: uv run --locked pytest server -q
 
