@@ -390,7 +390,7 @@ describe('buildQueryString', () => {
       const result = buildQueryString(params)
 
       // URLSearchParams encodes spaces as + in query strings
-      expect(result).toMatch(/status=pending[\+%20]review/)
+      expect(result).toMatch(/status=pending[+%20]review/)
     })
 
     test('should handle special characters in user_id', () => {

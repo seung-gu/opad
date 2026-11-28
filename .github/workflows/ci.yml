@@ -95,6 +95,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "@opad/web..."
+      - run: pnpm --filter @opad/web lint
+      - run: pnpm --filter @opad/web format:check
       - run: pnpm --filter @opad/web test
       - run: pnpm --filter @opad/web exec tsc --noEmit
       - run: pnpm --filter @opad/web build
