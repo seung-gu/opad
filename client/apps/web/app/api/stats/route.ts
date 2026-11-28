@@ -19,13 +19,13 @@ export async function GET(_request: NextRequest) {
     }
 
     const stats = await response.json()
-    
+
     return NextResponse.json(stats)
   } catch (error: unknown) {
     console.error('Error fetching stats:', error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to fetch database statistics' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

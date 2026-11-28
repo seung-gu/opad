@@ -9,7 +9,7 @@ export const fetchCache = 'force-no-store'
  * 변경 사항:
  * - status.json 파일 읽기 제거 ✅
  * - FastAPI GET /jobs/:jobId 호출로 변경 ✅
- * 
+ *
  * Query parameter: job_id (필수)
  */
 export async function GET(request: NextRequest) {
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
         progress: 0,
         status: 'idle',
         message: 'No generation in progress',
-        updated_at: new Date().toISOString()
+        updated_at: new Date().toISOString(),
       })
     }
 
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
           progress: 0,
           status: 'idle',
           message: 'Job not found',
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
       }
       throw new Error(`Failed to fetch job status: ${response.statusText}`)
@@ -56,36 +56,37 @@ export async function GET(request: NextRequest) {
     // Map job status to current_task
     const currentTaskMap: Record<string, string> = {
       running: 'processing',
-      queued: 'queued'
+      queued: 'queued',
     }
     const currentTask = currentTaskMap[jobData.status] || ''
 
     // Map job status to response status
-    const responseStatus = jobData.status === 'failed' ? 'error' : (jobData.status || 'idle')
+    const responseStatus = jobData.status === 'failed' ? 'error' : jobData.status || 'idle'
 
     return NextResponse.json({
       current_task: currentTask,
       progress: jobData.progress || 0,
       status: responseStatus,
       message: jobData.message || '',
-      error: jobData.error || null,  // Include error message for failed jobs
-      updated_at: jobData.updated_at || new Date().toISOString()
+      error: jobData.error || null, // Include error message for failed jobs
+      updated_at: jobData.updated_at || new Date().toISOString(),
     })
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    console.error(JSON.stringify({
-      source: 'web',
-      level: 'error',
-      endpoint: '/api/status',
-      message: `Error fetching job status: ${errorMessage}`
-    }))
+    console.error(
+      JSON.stringify({
+        source: 'web',
+        level: 'error',
+        endpoint: '/api/status',
+        message: `Error fetching job status: ${errorMessage}`,
+      }),
+    )
     return NextResponse.json({
       current_task: 'idle',
       progress: 0,
       status: 'idle',
       message: 'Error fetching status',
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
     })
   }
 }
-

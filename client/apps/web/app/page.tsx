@@ -24,7 +24,11 @@ export default function Home() {
   const { isAuthenticated } = useAuth()
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [progress, setProgress] = useState({ progress: 0, message: '', error: null as string | null })
+  const [progress, setProgress] = useState({
+    progress: 0,
+    message: '',
+    error: null as string | null,
+  })
   const [currentJobId, setCurrentJobId] = useState<string | null>(null)
   const [currentArticleId, setCurrentArticleId] = useState<string | null>(null)
   const [recent, setRecent] = useState<Article[]>([])
@@ -113,12 +117,12 @@ export default function Home() {
       }
       setGenerating(false)
     },
-    [router]
+    [router],
   )
 
   const handleGenerate = async (
     inputs: { language: string; level: string; length: string; topic: string },
-    force = false
+    force = false,
   ): Promise<void> => {
     if (!isAuthenticated) {
       router.push('/login')
@@ -140,7 +144,7 @@ export default function Home() {
       if (response.status === 409 || data.duplicate) {
         if (!data.existing_job) {
           const shouldRegenerate = globalThis.confirm(
-            'A duplicate job was detected, but its status could not be retrieved. Generate a new article anyway?'
+            'A duplicate job was detected, but its status could not be retrieved. Generate a new article anyway?',
           )
           if (shouldRegenerate) {
             return await handleGenerate(inputs, true)
@@ -189,7 +193,8 @@ export default function Home() {
             Read today&rsquo;s news in the language you&rsquo;re learning.
           </h1>
           <p className="mt-7 max-w-xl text-[15px] leading-[1.7] text-text-dim">
-            Real news, published today, rewritten to your level. Any language, any topic, a new one each morning.
+            Real news, published today, rewritten to your level. Any language, any topic, a new one
+            each morning.
           </p>
         </section>
 
@@ -212,7 +217,9 @@ export default function Home() {
                     style={{ width: `${progress.progress}%` }}
                   />
                 </div>
-                {progress.error && <p className="mt-2 text-[13px] text-accent-danger">{progress.error}</p>}
+                {progress.error && (
+                  <p className="mt-2 text-[13px] text-accent-danger">{progress.error}</p>
+                )}
               </div>
             )}
           </section>
@@ -222,7 +229,9 @@ export default function Home() {
               {STEPS.map((step, i) => (
                 <div key={step.verb}>
                   <div className="font-serif text-[30px] leading-none text-accent">{i + 1}</div>
-                  <h3 className="mt-3 font-serif text-[19px] font-medium text-text-strong">{step.verb}</h3>
+                  <h3 className="mt-3 font-serif text-[19px] font-medium text-text-strong">
+                    {step.verb}
+                  </h3>
                   <p className="mt-1.5 text-[13px] leading-[1.65] text-text-dim">{step.desc}</p>
                 </div>
               ))}
@@ -244,7 +253,10 @@ export default function Home() {
               ) : (
                 <ul className="mt-2">
                   {recent.map((article) => (
-                    <li key={article.id} className="group border-b border-border-card last:border-b-0">
+                    <li
+                      key={article.id}
+                      className="group border-b border-border-card last:border-b-0"
+                    >
                       <Link
                         href={`/articles/${article.id}`}
                         className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 py-4"

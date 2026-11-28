@@ -2,7 +2,13 @@
  * Token usage metrics: totals, a breakdown by operation, and a daily bar list.
  */
 
-import { TokenUsageSummary, OperationUsage, getOperationLabel, formatTokens, formatCost } from '@opad/libs'
+import {
+  TokenUsageSummary,
+  OperationUsage,
+  getOperationLabel,
+  formatTokens,
+  formatCost,
+} from '@opad/libs'
 
 interface UsageSummaryProps {
   summary: TokenUsageSummary
@@ -17,11 +23,9 @@ function formatChartDate(dateStr: string): string {
 export default function UsageSummary({ summary, days }: Readonly<UsageSummaryProps>) {
   const { total_tokens, total_cost, by_operation, daily_usage } = summary
 
-  const maxDailyTokens = Math.max(...daily_usage.map(d => d.tokens), 1)
+  const maxDailyTokens = Math.max(...daily_usage.map((d) => d.tokens), 1)
 
-  const sortedOperations = Object.entries(by_operation).sort(
-    ([, a], [, b]) => b.tokens - a.tokens
-  )
+  const sortedOperations = Object.entries(by_operation).sort(([, a], [, b]) => b.tokens - a.tokens)
 
   return (
     <div className="space-y-12">
@@ -62,7 +66,9 @@ export default function UsageSummary({ summary, days }: Readonly<UsageSummaryPro
         </section>
       ) : (
         <section className="border-t border-border-card pt-6">
-          <p className="text-[13px] text-text-dim">No daily usage data available for this period.</p>
+          <p className="text-[13px] text-text-dim">
+            No daily usage data available for this period.
+          </p>
         </section>
       )}
     </div>
@@ -124,8 +130,12 @@ function DailyUsageChart({ dailyUsage, maxTokens }: Readonly<DailyUsageChartProp
               <progress value={tokens} max={maxTokens} aria-label={ariaLabel} className="sr-only" />
               <div className="h-3 bg-accent" style={{ width: `${barWidth}%` }} aria-hidden="true" />
             </div>
-            <div className="w-20 shrink-0 text-right tabular-nums text-foreground">{formatTokens(tokens)}</div>
-            <div className="w-16 shrink-0 text-right tabular-nums text-text-dim">{formatCost(cost)}</div>
+            <div className="w-20 shrink-0 text-right tabular-nums text-foreground">
+              {formatTokens(tokens)}
+            </div>
+            <div className="w-16 shrink-0 text-right tabular-nums text-text-dim">
+              {formatCost(cost)}
+            </div>
           </div>
         )
       })}

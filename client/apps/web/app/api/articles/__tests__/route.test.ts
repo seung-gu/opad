@@ -21,7 +21,7 @@ vi.mock('next/server', () => ({
 
     constructor(url: string, init?: any) {
       this.nextUrl = {
-        searchParams: new URL(url, 'http://localhost').searchParams
+        searchParams: new URL(url, 'http://localhost').searchParams,
       }
       this.headers = new Map(Object.entries(init?.headers || {}))
     }
@@ -34,9 +34,9 @@ vi.mock('next/server', () => ({
     json: (data: any, init?: any) => ({
       json: data,
       status: init?.status || 200,
-      isJson: true
-    })
-  }
+      isJson: true,
+    }),
+  },
 }))
 
 // Extract and test the helper functions
@@ -67,7 +67,7 @@ function parseQueryParams(searchParams: URLSearchParams): ArticleQueryParams {
     status: searchParams.get('status') || undefined,
     language: searchParams.get('language') || undefined,
     level: searchParams.get('level') || undefined,
-    user_id: searchParams.get('user_id') || undefined
+    user_id: searchParams.get('user_id') || undefined,
   }
 }
 
@@ -184,7 +184,7 @@ describe('parseQueryParams', () => {
         status: 'processing',
         language: 'fr',
         level: 'advanced',
-        user_id: 'user-456'
+        user_id: 'user-456',
       })
       const result = parseQueryParams(searchParams)
 
@@ -201,7 +201,7 @@ describe('parseQueryParams', () => {
         skip: '0',
         limit: '20',
         status: 'completed',
-        level: 'beginner'
+        level: 'beginner',
       })
       const result = parseQueryParams(searchParams)
 
@@ -258,7 +258,7 @@ describe('parseQueryParams', () => {
         status: 'pending-review',
         language: 'en-US',
         level: 'b1+',
-        user_id: 'user@example.com'
+        user_id: 'user@example.com',
       })
       const result = parseQueryParams(searchParams)
 
@@ -324,7 +324,7 @@ describe('buildQueryString', () => {
         skip: 0,
         limit: 20,
         status: undefined,
-        language: undefined
+        language: undefined,
       }
       const result = buildQueryString(params)
 
@@ -367,7 +367,7 @@ describe('buildQueryString', () => {
         status: 'processing',
         language: 'fr',
         level: 'intermediate',
-        user_id: 'user-456'
+        user_id: 'user-456',
       }
       const result = buildQueryString(params)
 
@@ -385,19 +385,19 @@ describe('buildQueryString', () => {
       const params: ArticleQueryParams = {
         skip: 0,
         limit: 20,
-        status: 'pending review'
+        status: 'pending review',
       }
       const result = buildQueryString(params)
 
       // URLSearchParams encodes spaces as + in query strings
-      expect(result).toMatch(/status=pending[\+%20]review/)
+      expect(result).toMatch(/status=pending[+%20]review/)
     })
 
     test('should handle special characters in user_id', () => {
       const params: ArticleQueryParams = {
         skip: 0,
         limit: 20,
-        user_id: 'user@example.com'
+        user_id: 'user@example.com',
       }
       const result = buildQueryString(params)
 
@@ -409,7 +409,7 @@ describe('buildQueryString', () => {
       const params: ArticleQueryParams = {
         skip: 0,
         limit: 20,
-        status: 'A&B'
+        status: 'A&B',
       }
       const result = buildQueryString(params)
 
@@ -437,7 +437,7 @@ describe('buildQueryString', () => {
         skip: 5,
         limit: 30,
         status: 'active',
-        language: 'en'
+        language: 'en',
       }
       const result = buildQueryString(params)
 
@@ -455,7 +455,7 @@ describe('buildQueryString', () => {
         skip: 10,
         limit: 50,
         status: 'completed',
-        language: 'de'
+        language: 'de',
       }
 
       const queryString = buildQueryString(original)
@@ -475,7 +475,7 @@ describe('buildQueryString', () => {
         status: 'pending',
         language: 'pt',
         level: 'advanced',
-        user_id: 'user-789'
+        user_id: 'user-789',
       }
 
       const queryString = buildQueryString(original)
@@ -489,7 +489,7 @@ describe('buildQueryString', () => {
       const original: ArticleQueryParams = {
         skip: 0,
         limit: 20,
-        status: 'active'
+        status: 'active',
       }
 
       const queryString = buildQueryString(original)
@@ -518,7 +518,7 @@ describe('fetchFromApi', () => {
     test('should default to GET with Content-Type: application/json', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -530,16 +530,16 @@ describe('fetchFromApi', () => {
         expect.objectContaining({
           method: 'GET',
           headers: expect.objectContaining({
-            'Content-Type': 'application/json'
-          })
-        })
+            'Content-Type': 'application/json',
+          }),
+        }),
       )
     })
 
     test('should include Authorization header when provided', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -551,16 +551,16 @@ describe('fetchFromApi', () => {
         url,
         expect.objectContaining({
           headers: expect.objectContaining({
-            Authorization: authorization
-          })
-        })
+            Authorization: authorization,
+          }),
+        }),
       )
     })
 
     test('should not include Authorization header when null/missing', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -575,7 +575,7 @@ describe('fetchFromApi', () => {
       const mockResponse = {
         ok: true,
         status: 200,
-        json: async () => ({ data: [] })
+        json: async () => ({ data: [] }),
       }
       const mockFetch = vi.fn().mockResolvedValue(mockResponse)
       globalThis.fetch = mockFetch
@@ -589,7 +589,7 @@ describe('fetchFromApi', () => {
     test('should clear timeout on successful response', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -606,7 +606,7 @@ describe('fetchFromApi', () => {
     test('should send POST with body and forward authorization', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ id: 'abc' })
+        json: async () => ({ id: 'abc' }),
       })
       globalThis.fetch = mockFetch
 
@@ -615,7 +615,7 @@ describe('fetchFromApi', () => {
       await fetchFromApi(url, {
         method: 'POST',
         body,
-        authorization: 'Bearer xyz'
+        authorization: 'Bearer xyz',
       })
 
       expect(mockFetch).toHaveBeenCalledWith(
@@ -625,9 +625,9 @@ describe('fetchFromApi', () => {
           body,
           headers: expect.objectContaining({
             'Content-Type': 'application/json',
-            Authorization: 'Bearer xyz'
-          })
-        })
+            Authorization: 'Bearer xyz',
+          }),
+        }),
       )
     })
 
@@ -639,7 +639,7 @@ describe('fetchFromApi', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         'http://api.example.com/items/42',
-        expect.objectContaining({ method: 'DELETE' })
+        expect.objectContaining({ method: 'DELETE' }),
       )
     })
 
@@ -648,7 +648,7 @@ describe('fetchFromApi', () => {
       globalThis.fetch = mockFetch
 
       await fetchFromApi('http://api.example.com/x', {
-        headers: { 'X-Custom': 'value' }
+        headers: { 'X-Custom': 'value' },
       })
 
       const callArgs = mockFetch.mock.calls[0][1] as any
@@ -774,7 +774,7 @@ describe('fetchFromApi', () => {
     test('should handle very long URLs', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -783,14 +783,14 @@ describe('fetchFromApi', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining('param=value'),
-        expect.any(Object)
+        expect.any(Object),
       )
     })
 
     test('should pass signal to fetch for abort control', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ success: true })
+        json: async () => ({ success: true }),
       })
       globalThis.fetch = mockFetch
 
@@ -806,7 +806,7 @@ describe('fetchFromApi', () => {
         ok: false,
         status: 404,
         statusText: 'Not Found',
-        json: async () => ({ error: 'Not found' })
+        json: async () => ({ error: 'Not found' }),
       })
       globalThis.fetch = mockFetch
 
@@ -825,7 +825,7 @@ describe('parseQueryParams and buildQueryString integration', () => {
       skip: '25',
       limit: '75',
       status: 'active',
-      language: 'ja'
+      language: 'ja',
     })
 
     const parsed = parseQueryParams(original)

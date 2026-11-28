@@ -16,7 +16,10 @@ import { describe, test, expect } from 'vitest'
 /**
  * Extract agent name from metadata with proper type checking and fallback.
  */
-function extractAgentName(metadata?: { agent_name?: unknown; agent_role?: unknown }): string | undefined {
+function extractAgentName(metadata?: {
+  agent_name?: unknown
+  agent_role?: unknown
+}): string | undefined {
   const rawAgentName = metadata?.agent_name
   if (typeof rawAgentName === 'string' && rawAgentName) {
     return rawAgentName
@@ -37,7 +40,7 @@ function formatOperationName(operation: string, agentName?: string): string {
     return agentName
   }
   // Default: convert snake_case to Title Case
-  return operation.replaceAll('_', ' ').replaceAll(/\b\w/g, c => c.toUpperCase())
+  return operation.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
 }
 
 describe('formatOperationName', () => {
@@ -51,7 +54,9 @@ describe('formatOperationName', () => {
     })
 
     test('should return agentName with numbers', () => {
-      expect(formatOperationName('article_generation', 'Article Rewrite V2')).toBe('Article Rewrite V2')
+      expect(formatOperationName('article_generation', 'Article Rewrite V2')).toBe(
+        'Article Rewrite V2',
+      )
     })
 
     test('should return agentName with hyphens', () => {
@@ -59,7 +64,9 @@ describe('formatOperationName', () => {
     })
 
     test('should return agentName with parentheses', () => {
-      expect(formatOperationName('article_generation', 'Review (Advanced)')).toBe('Review (Advanced)')
+      expect(formatOperationName('article_generation', 'Review (Advanced)')).toBe(
+        'Review (Advanced)',
+      )
     })
 
     test('should prioritize agentName over snake_case conversion', () => {
@@ -182,9 +189,10 @@ function aggregateTokenUsage(records: TokenUsageRecord[]): AggregatedUsage[] {
 
     // dictionary_search: aggregate by operation+model
     // article_generation: keep separate using record id
-    const key = record.operation === 'dictionary_search'
-      ? `op:dictionary_search:${record.model}`
-      : `id:${record.id}`
+    const key =
+      record.operation === 'dictionary_search'
+        ? `op:dictionary_search:${record.model}`
+        : `id:${record.id}`
 
     const existing = aggregatedMap.get(key)
     if (existing) {
@@ -200,7 +208,7 @@ function aggregateTokenUsage(records: TokenUsageRecord[]): AggregatedUsage[] {
         completion_tokens: record.completion_tokens,
         total_tokens: record.total_tokens,
         estimated_cost: record.estimated_cost,
-        agent_name: agentName
+        agent_name: agentName,
       })
     }
   }
@@ -224,8 +232,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 50,
           total_tokens: 150,
           estimated_cost: 0.01,
-          metadata: undefined
-        }
+          metadata: undefined,
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -245,7 +253,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 50,
           total_tokens: 150,
           estimated_cost: 0.001,
-          metadata: { agent_name: 'Dict Search' }
+          metadata: { agent_name: 'Dict Search' },
         },
         {
           id: '2',
@@ -255,8 +263,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 75,
           total_tokens: 225,
           estimated_cost: 0.0015,
-          metadata: { agent_name: 'Dict Search' }
-        }
+          metadata: { agent_name: 'Dict Search' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -281,7 +289,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 50,
           total_tokens: 150,
           estimated_cost: 0.001,
-          metadata: { agent_name: 'Search 1' }
+          metadata: { agent_name: 'Search 1' },
         },
         {
           id: '2',
@@ -291,8 +299,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 75,
           total_tokens: 225,
           estimated_cost: 0.01,
-          metadata: { agent_name: 'Search 2' }
-        }
+          metadata: { agent_name: 'Search 2' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -318,7 +326,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 'Article Search' }
+          metadata: { agent_name: 'Article Search' },
         },
         {
           id: '2',
@@ -328,8 +336,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 300,
           total_tokens: 900,
           estimated_cost: 0.06,
-          metadata: { agent_name: 'Article Selection' }
-        }
+          metadata: { agent_name: 'Article Selection' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -354,7 +362,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 50,
           total_tokens: 150,
           estimated_cost: 0.001,
-          metadata: { agent_name: undefined }
+          metadata: { agent_name: undefined },
         },
         {
           id: '2',
@@ -364,7 +372,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 'Article Search' }
+          metadata: { agent_name: 'Article Search' },
         },
         {
           id: '3',
@@ -374,7 +382,7 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 100,
           total_tokens: 300,
           estimated_cost: 0.002,
-          metadata: {}
+          metadata: {},
         },
         {
           id: '4',
@@ -384,8 +392,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 300,
           total_tokens: 900,
           estimated_cost: 0.06,
-          metadata: { agent_name: 'Article Selection' }
-        }
+          metadata: { agent_name: 'Article Selection' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -393,14 +401,14 @@ describe('aggregateTokenUsage', () => {
       expect(result).toHaveLength(3)
 
       // Find aggregated dictionary_search
-      const dictSearch = result.find(r => r.operation === 'dictionary_search')
+      const dictSearch = result.find((r) => r.operation === 'dictionary_search')
       expect(dictSearch).toBeDefined()
       expect(dictSearch!.prompt_tokens).toBe(300) // 100 + 200
       expect(dictSearch!.completion_tokens).toBe(150) // 50 + 100
       expect(dictSearch!.total_tokens).toBe(450)
 
       // Verify article_generation records are separate
-      const articles = result.filter(r => r.operation === 'article_generation')
+      const articles = result.filter((r) => r.operation === 'article_generation')
       expect(articles).toHaveLength(2)
     })
   })
@@ -416,8 +424,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 'Article Search' }
-        }
+          metadata: { agent_name: 'Article Search' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -435,8 +443,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_role: 'News Researcher' }
-        }
+          metadata: { agent_role: 'News Researcher' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -454,8 +462,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 'Article Search', agent_role: 'News Researcher' }
-        }
+          metadata: { agent_name: 'Article Search', agent_role: 'News Researcher' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -473,8 +481,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 123 as any, agent_role: 'Researcher' }
-        }
+          metadata: { agent_name: 123 as any, agent_role: 'Researcher' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -493,8 +501,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: null as any, agent_role: 'Researcher' }
-        }
+          metadata: { agent_name: null as any, agent_role: 'Researcher' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -513,8 +521,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: '' }
-        }
+          metadata: { agent_name: '' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -533,8 +541,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: 'Article Search & Selection' }
-        }
+          metadata: { agent_name: 'Article Search & Selection' },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -553,8 +561,8 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 500,
           completion_tokens: 250,
           total_tokens: 750,
-          estimated_cost: 0.05
-        }
+          estimated_cost: 0.05,
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -576,9 +584,9 @@ describe('aggregateTokenUsage', () => {
           metadata: {
             agent_name: 'Article Search',
             job_id: 'job-123',
-            extra_field: 'extra_value'
-          }
-        }
+            extra_field: 'extra_value',
+          },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -596,8 +604,8 @@ describe('aggregateTokenUsage', () => {
           completion_tokens: 250,
           total_tokens: 750,
           estimated_cost: 0.05,
-          metadata: { agent_name: null as any, agent_role: null as any }
-        }
+          metadata: { agent_name: null as any, agent_role: null as any },
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -616,7 +624,7 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 10,
           completion_tokens: 5,
           total_tokens: 15,
-          estimated_cost: 0.0001
+          estimated_cost: 0.0001,
         },
         {
           id: '2',
@@ -625,7 +633,7 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 20,
           completion_tokens: 10,
           total_tokens: 30,
-          estimated_cost: 0.0002
+          estimated_cost: 0.0002,
         },
         {
           id: '3',
@@ -634,8 +642,8 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 30,
           completion_tokens: 15,
           total_tokens: 45,
-          estimated_cost: 0.0003
-        }
+          estimated_cost: 0.0003,
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -656,7 +664,7 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 0,
           completion_tokens: 0,
           total_tokens: 0,
-          estimated_cost: 0
+          estimated_cost: 0,
         },
         {
           id: '2',
@@ -665,8 +673,8 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 100,
           completion_tokens: 50,
           total_tokens: 150,
-          estimated_cost: 0.001
-        }
+          estimated_cost: 0.001,
+        },
       ]
 
       const result = aggregateTokenUsage(records)
@@ -685,7 +693,7 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 100000,
           completion_tokens: 50000,
           total_tokens: 150000,
-          estimated_cost: 1.5
+          estimated_cost: 1.5,
         },
         {
           id: '2',
@@ -694,8 +702,8 @@ describe('aggregateTokenUsage', () => {
           prompt_tokens: 200000,
           completion_tokens: 100000,
           total_tokens: 300000,
-          estimated_cost: 3.0
-        }
+          estimated_cost: 3.0,
+        },
       ]
 
       const result = aggregateTokenUsage(records)

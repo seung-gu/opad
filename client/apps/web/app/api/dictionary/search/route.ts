@@ -7,7 +7,7 @@ export const fetchCache = 'force-no-store'
 
 /**
  * Proxy to FastAPI dictionary endpoint
- * 
+ *
  * Forwards word definition requests to FastAPI backend
  */
 export async function POST(request: NextRequest) {
@@ -16,10 +16,7 @@ export async function POST(request: NextRequest) {
     const { sentence, word, language, article_id } = body
 
     if (!sentence || !word) {
-      return NextResponse.json(
-        { error: 'Missing sentence or word' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Missing sentence or word' }, { status: 400 })
     }
 
     // Forward request to FastAPI
@@ -27,7 +24,7 @@ export async function POST(request: NextRequest) {
     const requestBody: Record<string, string> = {
       word: word,
       sentence: sentence,
-      language: language
+      language: language,
     }
     if (article_id && typeof article_id === 'string' && article_id.trim()) {
       requestBody.article_id = article_id
@@ -41,10 +38,7 @@ export async function POST(request: NextRequest) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))
-      return NextResponse.json(
-        errorData,
-        { status: response.status }
-      )
+      return NextResponse.json(errorData, { status: response.status })
     }
 
     const data = await response.json()
@@ -52,9 +46,6 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error('[Dictionary Proxy] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(
-      { error: 'Internal server error', message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }
 }

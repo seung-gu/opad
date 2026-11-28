@@ -30,7 +30,7 @@ const ENTRIES: VocabularyCount[] = [
 describe('sortVocabularies', () => {
   describe('alphabetical', () => {
     it('sorts by lemma', () => {
-      const result = sortVocabularies(ENTRIES, 'alphabetical').map(e => e.lemma)
+      const result = sortVocabularies(ENTRIES, 'alphabetical').map((e) => e.lemma)
 
       expect(result).toEqual(['Abend', 'Übung', 'Zeitung'])
     })
@@ -38,8 +38,8 @@ describe('sortVocabularies', () => {
     it('sorts umlauts with their base letter, not after z', () => {
       const result = sortVocabularies(
         [entry('Zebra', 1, '2026-01-01T00:00:00Z'), entry('Übung', 1, '2026-01-01T00:00:00Z')],
-        'alphabetical'
-      ).map(e => e.lemma)
+        'alphabetical',
+      ).map((e) => e.lemma)
 
       expect(result).toEqual(['Übung', 'Zebra'])
     })
@@ -47,7 +47,7 @@ describe('sortVocabularies', () => {
 
   describe('recent', () => {
     it('puts the most recently saved first', () => {
-      const result = sortVocabularies(ENTRIES, 'recent').map(e => e.lemma)
+      const result = sortVocabularies(ENTRIES, 'recent').map((e) => e.lemma)
 
       expect(result).toEqual(['Zeitung', 'Übung', 'Abend'])
     })
@@ -56,8 +56,8 @@ describe('sortVocabularies', () => {
       const same = '2026-01-01T00:00:00Z'
       const result = sortVocabularies(
         [entry('beta', 1, same), entry('alpha', 1, same)],
-        'recent'
-      ).map(e => e.lemma)
+        'recent',
+      ).map((e) => e.lemma)
 
       expect(result).toEqual(['alpha', 'beta'])
     })
@@ -65,8 +65,8 @@ describe('sortVocabularies', () => {
     it('does not drop entries with an unparseable timestamp', () => {
       const result = sortVocabularies(
         [entry('beta', 1, 'not-a-date'), entry('alpha', 1, '2026-01-01T00:00:00Z')],
-        'recent'
-      ).map(e => e.lemma)
+        'recent',
+      ).map((e) => e.lemma)
 
       expect(result).toHaveLength(2)
       expect(result).toContain('alpha')
@@ -76,14 +76,14 @@ describe('sortVocabularies', () => {
 
   describe('frequency', () => {
     it('puts the most saved first', () => {
-      const result = sortVocabularies(ENTRIES, 'frequency').map(e => e.lemma)
+      const result = sortVocabularies(ENTRIES, 'frequency').map((e) => e.lemma)
 
       expect(result[0]).not.toBe('Zeitung')
       expect(result[2]).toBe('Zeitung')
     })
 
     it('breaks ties alphabetically', () => {
-      const result = sortVocabularies(ENTRIES, 'frequency').map(e => e.lemma)
+      const result = sortVocabularies(ENTRIES, 'frequency').map((e) => e.lemma)
 
       expect(result).toEqual(['Abend', 'Übung', 'Zeitung'])
     })
@@ -91,10 +91,10 @@ describe('sortVocabularies', () => {
 
   it('leaves the input array untouched', () => {
     const input = [...ENTRIES]
-    const before = input.map(e => e.lemma)
+    const before = input.map((e) => e.lemma)
 
     sortVocabularies(input, 'alphabetical')
 
-    expect(input.map(e => e.lemma)).toEqual(before)
+    expect(input.map((e) => e.lemma)).toEqual(before)
   })
 })

@@ -10,7 +10,7 @@ import { getToken } from '../auth'
 
 // Mock the auth module
 vi.mock('../auth', () => ({
-  getToken: vi.fn()
+  getToken: vi.fn(),
 }))
 
 describe('api', () => {
@@ -19,8 +19,8 @@ describe('api', () => {
       it('should extract error message from error field', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: 'Custom error message'
-          })
+            error: 'Custom error message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -32,8 +32,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             error: 'Error message',
-            detail: 'Detail message'
-          })
+            detail: 'Detail message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -45,8 +45,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             error: 'Error message',
-            message: 'Message text'
-          })
+            message: 'Message text',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -59,8 +59,8 @@ describe('api', () => {
       it('should extract error message from detail field', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            detail: 'Detail error message'
-          })
+            detail: 'Detail error message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -72,8 +72,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             detail: 'Detail message',
-            message: 'Message text'
-          })
+            message: 'Message text',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -86,8 +86,8 @@ describe('api', () => {
       it('should extract error message from message field', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            message: 'Message error'
-          })
+            message: 'Message error',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -100,8 +100,8 @@ describe('api', () => {
       it('should return default message when no error fields present', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            data: 'some data'
-          })
+            data: 'some data',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Custom default')
@@ -111,7 +111,7 @@ describe('api', () => {
 
       it('should use default "An error occurred" message', async () => {
         const mockResponse = {
-          json: vi.fn().mockResolvedValue({})
+          json: vi.fn().mockResolvedValue({}),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -121,7 +121,7 @@ describe('api', () => {
 
       it('should use provided default message when response body is not JSON', async () => {
         const mockResponse = {
-          json: vi.fn().mockRejectedValue(new Error('Invalid JSON'))
+          json: vi.fn().mockRejectedValue(new Error('Invalid JSON')),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Failed to parse response')
@@ -133,7 +133,7 @@ describe('api', () => {
     describe('error handling', () => {
       it('should handle JSON parse errors gracefully', async () => {
         const mockResponse = {
-          json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected token'))
+          json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected token')),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Parse failed')
@@ -143,7 +143,7 @@ describe('api', () => {
 
       it('should handle network errors gracefully', async () => {
         const mockResponse = {
-          json: vi.fn().mockRejectedValue(new Error('Network error'))
+          json: vi.fn().mockRejectedValue(new Error('Network error')),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -153,7 +153,7 @@ describe('api', () => {
 
       it('should handle response.json() throwing unknown errors', async () => {
         const mockResponse = {
-          json: vi.fn().mockRejectedValue(new Error('Unknown error'))
+          json: vi.fn().mockRejectedValue(new Error('Unknown error')),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Custom error')
@@ -166,8 +166,8 @@ describe('api', () => {
       it('should handle empty error string', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: ''
-          })
+            error: '',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Default')
@@ -180,8 +180,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             error: null,
-            detail: 'Detail message'
-          })
+            detail: 'Detail message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -193,8 +193,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             error: undefined,
-            detail: 'Detail message'
-          })
+            detail: 'Detail message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -205,8 +205,8 @@ describe('api', () => {
       it('should handle error field with zero', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: 0
-          })
+            error: 0,
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -219,8 +219,8 @@ describe('api', () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
             error: false,
-            detail: 'Detail'
-          })
+            detail: 'Detail',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -232,8 +232,8 @@ describe('api', () => {
       it('should handle error field with array', async () => {
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: ['error1', 'error2']
-          })
+            error: ['error1', 'error2'],
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -246,8 +246,8 @@ describe('api', () => {
         const longError = 'a'.repeat(10000)
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: longError
-          })
+            error: longError,
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -259,8 +259,8 @@ describe('api', () => {
         const specialError = 'Error: "quotes" & <tags> \n newlines'
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: specialError
-          })
+            error: specialError,
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -272,8 +272,8 @@ describe('api', () => {
         const unicodeError = 'Error: 你好 🚀 مرحبا'
         const mockResponse = {
           json: vi.fn().mockResolvedValue({
-            error: unicodeError
-          })
+            error: unicodeError,
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -288,9 +288,9 @@ describe('api', () => {
             detail: null,
             message: null,
             meta: {
-              error: 'Nested error'
-            }
-          })
+              error: 'Nested error',
+            },
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse, 'Default message')
@@ -303,8 +303,8 @@ describe('api', () => {
           json: vi.fn().mockResolvedValue({
             error: 'Error',
             detail: 'Detail',
-            message: 'Message'
-          })
+            message: 'Message',
+          }),
         } as any
 
         const result = await parseErrorResponse(mockResponse)
@@ -319,12 +319,12 @@ describe('api', () => {
           { error: 'string error' },
           { detail: 'string detail' },
           { message: 'string message' },
-          {}
+          {},
         ]
 
         for (const testCase of testCases) {
           const mockResponse = {
-            json: vi.fn().mockResolvedValue(testCase)
+            json: vi.fn().mockResolvedValue(testCase),
           } as any
 
           const result = await parseErrorResponse(mockResponse, 'default')
@@ -335,7 +335,7 @@ describe('api', () => {
 
       it('should handle custom default message types correctly', async () => {
         const mockResponse = {
-          json: vi.fn().mockRejectedValue(new Error('Parse error'))
+          json: vi.fn().mockRejectedValue(new Error('Parse error')),
         } as any
 
         const customDefault = 'Operation failed: timeout'
@@ -364,8 +364,8 @@ describe('api', () => {
 
       expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
         headers: {
-          'Authorization': 'Bearer test-token-123'
-        }
+          Authorization: 'Bearer test-token-123',
+        },
       })
     })
 
@@ -376,7 +376,7 @@ describe('api', () => {
       await fetchWithAuth('/api/endpoint')
 
       expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
-        headers: {}
+        headers: {},
       })
     })
 
@@ -386,15 +386,15 @@ describe('api', () => {
 
       await fetchWithAuth('/api/endpoint', {
         headers: {
-          'Content-Type': 'application/json'
-        }
+          'Content-Type': 'application/json',
+        },
       })
 
       expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer test-token'
-        }
+          Authorization: 'Bearer test-token',
+        },
       })
     })
 
@@ -405,14 +405,14 @@ describe('api', () => {
       await fetchWithAuth('/api/test', {
         method: 'POST',
         headers: {
-          'X-Custom-Header': 'custom-value'
-        }
+          'X-Custom-Header': 'custom-value',
+        },
       })
 
       const callArgs = (global.fetch as any).mock.calls[0]
       expect(callArgs[1].headers).toEqual({
         'X-Custom-Header': 'custom-value',
-        'Authorization': 'Bearer my-token'
+        Authorization: 'Bearer my-token',
       })
     })
 
@@ -422,7 +422,7 @@ describe('api', () => {
 
       await fetchWithAuth('/api/endpoint', {
         method: 'POST',
-        body: JSON.stringify({ test: 'data' })
+        body: JSON.stringify({ test: 'data' }),
       })
 
       const callArgs = (global.fetch as any).mock.calls[0]
@@ -446,7 +446,7 @@ describe('api', () => {
 
       await fetchWithAuth('/api/endpoint', {
         method: 'POST',
-        body: 'test-body'
+        body: 'test-body',
       })
 
       const callArgs = (global.fetch as any).mock.calls[0]
@@ -460,7 +460,7 @@ describe('api', () => {
       global.fetch = vi.fn().mockResolvedValue({ ok: true })
 
       await fetchWithAuth('/api/endpoint', {
-        method: 'PUT'
+        method: 'PUT',
       })
 
       const callArgs = (global.fetch as any).mock.calls[0]
@@ -473,7 +473,7 @@ describe('api', () => {
       global.fetch = vi.fn().mockResolvedValue({ ok: true })
 
       await fetchWithAuth('/api/endpoint', {
-        method: 'DELETE'
+        method: 'DELETE',
       })
 
       const callArgs = (global.fetch as any).mock.calls[0]

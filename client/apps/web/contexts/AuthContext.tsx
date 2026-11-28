@@ -37,8 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Verify token and get user info from backend
           const response = await fetch('/api/auth/me', {
             headers: {
-              'Authorization': `Bearer ${token}`
-            }
+              Authorization: `Bearer ${token}`,
+            },
           })
 
           if (response.ok) {

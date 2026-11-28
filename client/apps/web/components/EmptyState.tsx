@@ -12,7 +12,12 @@ interface EmptyStateProps {
   className?: string
 }
 
-export default function EmptyState({ title, description, action, className = '' }: EmptyStateProps) {
+export default function EmptyState({
+  title,
+  description,
+  action,
+  className = '',
+}: EmptyStateProps) {
   return (
     <div className={`border-t border-border-card py-10 ${className}`}>
       <p className="font-serif text-[19px] italic text-text-strong">{title}</p>

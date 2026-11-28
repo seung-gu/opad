@@ -16,10 +16,7 @@ export async function POST(request: NextRequest) {
 
     // Validate inputs
     if (!email || !password) {
-      return NextResponse.json(
-        { detail: 'Email and password are required' },
-        { status: 400 }
-      )
+      return NextResponse.json({ detail: 'Email and password are required' }, { status: 400 })
     }
 
     const response = await fetchFromApi(`${apiBaseUrl}/auth/login`, {
@@ -38,7 +35,7 @@ export async function POST(request: NextRequest) {
     console.error('Login error:', error)
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal server error' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

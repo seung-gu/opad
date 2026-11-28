@@ -155,7 +155,7 @@ describe('styleHelpers', () => {
       it('should always return a non-empty string', () => {
         const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', undefined, '']
 
-        levels.forEach(level => {
+        levels.forEach((level) => {
           const result = getLevelColor(level as any)
           expect(typeof result).toBe('string')
           expect(result.length).toBeGreaterThan(0)
@@ -172,7 +172,7 @@ describe('styleHelpers', () => {
       it('should return Tailwind class strings', () => {
         const levels = ['A1', 'B1', 'C1', undefined]
 
-        levels.forEach(level => {
+        levels.forEach((level) => {
           const result = getLevelColor(level as any)
           expect(result).toMatch(/^(bg-|text-)/)
           expect(result).toContain('bg-')
@@ -323,7 +323,7 @@ describe('styleHelpers', () => {
       it('should always return a non-empty string', () => {
         const levels = ['A1', 'B1', 'C1', undefined, '']
 
-        levels.forEach(level => {
+        levels.forEach((level) => {
           const result = getLevelLabel(level as any)
           expect(typeof result).toBe('string')
           expect(result.length).toBeGreaterThan(0)
@@ -341,7 +341,7 @@ describe('styleHelpers', () => {
         const levels = ['A1', 'B1', 'C1', 'D1', 'X1', undefined, '']
         const expectedLabels = ['Beginner', 'Intermediate', 'Advanced', 'Unknown']
 
-        levels.forEach(level => {
+        levels.forEach((level) => {
           const result = getLevelLabel(level as any)
           expect(expectedLabels).toContain(result)
         })
@@ -350,7 +350,7 @@ describe('styleHelpers', () => {
       it('should be human-readable', () => {
         const levels = ['A1', 'B1', 'C1', undefined]
 
-        levels.forEach(level => {
+        levels.forEach((level) => {
           const result = getLevelLabel(level as any)
           // Should start with uppercase letter
           expect(result[0]).toBe(result[0].toUpperCase())
@@ -372,8 +372,16 @@ describe('styleHelpers', () => {
     it('should handle multiple levels correctly', () => {
       const levelTests = [
         { level: 'A1', expectedColor: 'bg-good/20 text-good', expectedLabel: 'Beginner' },
-        { level: 'B2', expectedColor: 'bg-accent-warn/20 text-accent-warn', expectedLabel: 'Intermediate' },
-        { level: 'C1', expectedColor: 'bg-accent-danger/20 text-accent-danger', expectedLabel: 'Advanced' }
+        {
+          level: 'B2',
+          expectedColor: 'bg-accent-warn/20 text-accent-warn',
+          expectedLabel: 'Intermediate',
+        },
+        {
+          level: 'C1',
+          expectedColor: 'bg-accent-danger/20 text-accent-danger',
+          expectedLabel: 'Advanced',
+        },
       ]
 
       levelTests.forEach(({ level, expectedColor, expectedLabel }) => {

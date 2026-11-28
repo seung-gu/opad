@@ -57,7 +57,9 @@ export default function RegisterPage() {
           One story a day
         </Link>
 
-        <h1 className="mt-10 font-serif text-[34px] leading-tight text-text-strong">Create an account</h1>
+        <h1 className="mt-10 font-serif text-[34px] leading-tight text-text-strong">
+          Create an account
+        </h1>
         <p className="mt-2 text-[14px] text-text-dim">
           Already have one?{' '}
           <Link href="/login" className="text-accent">
