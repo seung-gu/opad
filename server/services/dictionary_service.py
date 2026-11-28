@@ -2,7 +2,7 @@
 
 Pipeline: Step 1 (lemma extraction) → Dictionary API → Step 2 (sense selection)
 Falls back to full LLM when the hybrid pipeline fails.
-Token usage is tracked per LLM call via token_usage_service.
+Token usage is saved per LLM call through the TokenUsageRepository the service is given.
 """
 
 import logging
@@ -11,10 +11,11 @@ from json_repair import repair_json
 
 from domain.model.token_usage import TokenUsage
 from domain.model.vocabulary import GrammaticalInfo, LookupResult
-from port.dictionary import DictionaryPort
-from port.llm import LLMPort
-from port.nlp import NLPPort
-from port.token_usage_repository import TokenUsageRepository
+from port.inbound.dictionary import DictionaryServicePort
+from port.outbound.dictionary import DictionaryPort
+from port.outbound.llm import LLMPort
+from port.outbound.nlp import NLPPort
+from port.outbound.repository.token_usage import TokenUsageRepository
 from services.lemma_extraction import LemmaResult, extract_lemma
 from services.sense_selection import select_best_sense
 
@@ -27,49 +28,61 @@ FULL_PROMPT_MAX_TOKENS = 2000
 DEFAULT_DEFINITION = "Definition not found"
 
 
-async def lookup(
-    word: str,
-    sentence: str,
-    language: str,
-    dictionary: DictionaryPort,
-    llm: LLMPort,
-    nlp: NLPPort | None = None,
-    token_usage_repo: TokenUsageRepository | None = None,
-    user_id: str | None = None,
-    article_id: str | None = None,
-    reduced_llm_model: str = "openai/gpt-4.1-mini",
-    full_llm_model: str = "openai/gpt-4.1-mini",
-) -> LookupResult:
-    """Perform dictionary lookup using hybrid approach.
+class DictionaryService(DictionaryServicePort):
+    def __init__(
+        self,
+        dictionary: DictionaryPort,
+        llm: LLMPort,
+        nlp: NLPPort | None = None,
+        token_usage_repo: TokenUsageRepository | None = None,
+        reduced_llm_model: str = "openai/gpt-4.1-mini",
+        full_llm_model: str = "openai/gpt-4.1-mini",
+    ):
+        self.dictionary = dictionary
+        self.llm = llm
+        self.nlp = nlp
+        self.token_usage_repo = token_usage_repo
+        self.reduced_llm_model = reduced_llm_model
+        self.full_llm_model = full_llm_model
 
-    Falls back to full LLM when hybrid pipeline fails.
-    Token usage is tracked per LLM call if token_usage_repo is provided.
-    """
-    hybrid_result = await _perform_hybrid_lookup(
-        word,
-        sentence,
-        language,
-        dictionary,
-        llm,
-        nlp,
-        reduced_llm_model,
-        full_llm_model,
-        token_usage_repo,
-        user_id,
-        article_id,
-    )
-    if hybrid_result is not None:
-        return hybrid_result
-    return await _fallback_full_llm(
-        word,
-        sentence,
-        language,
-        llm,
-        full_llm_model,
-        token_usage_repo,
-        user_id,
-        article_id,
-    )
+    async def lookup(
+        self,
+        word: str,
+        sentence: str,
+        language: str,
+        user_id: str | None = None,
+        article_id: str | None = None,
+    ) -> LookupResult:
+        """Perform dictionary lookup using hybrid approach.
+
+        Falls back to full LLM when hybrid pipeline fails.
+        Token usage is tracked per LLM call if token_usage_repo is provided.
+        """
+        hybrid_result = await _perform_hybrid_lookup(
+            word,
+            sentence,
+            language,
+            self.dictionary,
+            self.llm,
+            self.nlp,
+            self.reduced_llm_model,
+            self.full_llm_model,
+            self.token_usage_repo,
+            user_id,
+            article_id,
+        )
+        if hybrid_result is not None:
+            return hybrid_result
+        return await _fallback_full_llm(
+            word,
+            sentence,
+            language,
+            self.llm,
+            self.full_llm_model,
+            self.token_usage_repo,
+            user_id,
+            article_id,
+        )
 
 
 # ------------------------------------------------------------------

@@ -7,40 +7,41 @@ import logging
 
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import DomainError, DuplicateArticleError, EnqueueError
-from port.article_repository import ArticleRepository
-from port.job_queue import JobQueuePort
+from port.inbound.article_submission import ArticleSubmissionServicePort
+from port.outbound.job_queue import JobQueuePort
+from port.outbound.repository.article import ArticleRepository
 
 logger = logging.getLogger(__name__)
 
 
-def submit_generation(
-    inputs: ArticleInputs,
-    user_id: str,
-    repo: ArticleRepository,
-    job_queue: JobQueuePort,
-    force: bool = False,
-) -> Article:
-    """Submit article generation request.
+class ArticleSubmissionService(ArticleSubmissionServicePort):
+    def __init__(self, repo: ArticleRepository, job_queue: JobQueuePort):
+        self.repo = repo
+        self.job_queue = job_queue
 
-    Returns the created Article (with job_id set).
-    Raises DuplicateArticleError or EnqueueError on failure.
-    """
-    logger.info(
-        "Article generation requested", extra={"userId": user_id, "topic": inputs.topic, "language": inputs.language}
-    )
+    def submit_generation(self, inputs: ArticleInputs, user_id: str, force: bool = False) -> Article:
+        """Submit article generation request.
 
-    _check_duplicate(repo, job_queue, inputs, force, user_id)
+        Returns the created Article (with job_id set).
+        Raises DuplicateArticleError or EnqueueError on failure.
+        """
+        logger.info(
+            "Article generation requested",
+            extra={"userId": user_id, "topic": inputs.topic, "language": inputs.language},
+        )
 
-    article = Article.create(inputs, user_id)
+        _check_duplicate(self.repo, self.job_queue, inputs, force, user_id)
 
-    if not repo.save(article):
-        raise DomainError("Failed to save article to repository")
+        article = Article.create(inputs, user_id)
 
-    logger.info("Article created", extra={"articleId": article.id, "jobId": article.job_id})
+        if not self.repo.save(article):
+            raise DomainError("Failed to save article to repository")
 
-    _enqueue_job(job_queue, repo, article)
+        logger.info("Article created", extra={"articleId": article.id, "jobId": article.job_id})
 
-    return article
+        _enqueue_job(self.job_queue, self.repo, article)
+
+        return article
 
 
 def _check_duplicate(

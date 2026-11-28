@@ -8,13 +8,15 @@ export const fetchCache = 'force-no-store'
 const LOG_ENDPOINT = '/api/articles'
 
 function logError(message: string, extra?: Record<string, unknown>) {
-  console.error(JSON.stringify({
-    source: 'web',
-    level: 'error',
-    endpoint: LOG_ENDPOINT,
-    message,
-    ...extra
-  }))
+  console.error(
+    JSON.stringify({
+      source: 'web',
+      level: 'error',
+      endpoint: LOG_ENDPOINT,
+      message,
+      ...extra,
+    }),
+  )
 }
 
 interface ArticleQueryParams {
@@ -44,13 +46,13 @@ function parseQueryParams(searchParams: URLSearchParams): ArticleQueryParams {
     status: searchParams.get('status') || undefined,
     language: searchParams.get('language') || undefined,
     level: searchParams.get('level') || undefined,
-    user_id: searchParams.get('user_id') || undefined
+    user_id: searchParams.get('user_id') || undefined,
   }
 }
 
 /**
  * Get article list from FastAPI.
- * 
+ *
  * Query parameters:
  * - skip: Number of articles to skip (default: 0)
  * - limit: Maximum number of articles to return (default: 20, max: 100)
@@ -58,7 +60,7 @@ function parseQueryParams(searchParams: URLSearchParams): ArticleQueryParams {
  * - language: Filter by language (optional)
  * - level: Filter by level (optional)
  * - user_id: Filter by user_id (optional)
- * 
+ *
  * Flow:
  * 1. Extract query parameters
  * 2. Call FastAPI GET /articles with query params
@@ -76,7 +78,9 @@ export async function GET(request: NextRequest) {
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
       logError(`API returned error: ${response.status} ${response.statusText}`, { errorData, url })
-      throw new Error(errorData.detail || `Failed to fetch articles: ${response.status} ${response.statusText}`)
+      throw new Error(
+        errorData.detail || `Failed to fetch articles: ${response.status} ${response.statusText}`,
+      )
     }
 
     const data = await response.json()
@@ -84,9 +88,6 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to load articles'
     logError(`Failed to load articles: ${message}`)
-    return NextResponse.json(
-      { error: message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

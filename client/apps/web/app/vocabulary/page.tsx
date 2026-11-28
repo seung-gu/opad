@@ -64,7 +64,7 @@ export default function VocabularyPage() {
     try {
       await deleteVocabulary(vocabId)
       // Remove from state on success
-      setVocabularies(prev => prev.filter(v => v.id !== vocabId))
+      setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to delete vocabulary'
       console.error('Failed to delete vocabulary:', err)
@@ -86,13 +86,16 @@ export default function VocabularyPage() {
   // Group by language for display (data is already aggregated by backend),
   // then order each group by the chosen sort.
   const groupsByLanguage = useMemo(() => {
-    const groups = vocabularies.reduce((acc, vocab) => {
-      if (!acc[vocab.language]) {
-        acc[vocab.language] = []
-      }
-      acc[vocab.language].push(vocab)
-      return acc
-    }, {} as Record<string, VocabularyCount[]>)
+    const groups = vocabularies.reduce(
+      (acc, vocab) => {
+        if (!acc[vocab.language]) {
+          acc[vocab.language] = []
+        }
+        acc[vocab.language].push(vocab)
+        return acc
+      },
+      {} as Record<string, VocabularyCount[]>,
+    )
 
     for (const language of Object.keys(groups)) {
       groups[language] = sortVocabularies(groups[language], sort)
@@ -141,7 +144,9 @@ export default function VocabularyPage() {
 
         <ErrorAlert error={error} onRetry={fetchVocabularies} />
 
-        {loading && <p className="border-t border-border-card py-10 text-[14px] text-text-dim">Loading…</p>}
+        {loading && (
+          <p className="border-t border-border-card py-10 text-[14px] text-text-dim">Loading…</p>
+        )}
 
         {!loading && vocabularies.length === 0 && !error && (
           <EmptyState

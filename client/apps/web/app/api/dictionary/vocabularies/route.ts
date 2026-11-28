@@ -7,7 +7,7 @@ export const fetchCache = 'force-no-store'
 
 /**
  * Proxy to FastAPI vocabulary endpoints
- * 
+ *
  * Handles vocabulary CRUD operations
  */
 export async function POST(request: NextRequest) {
@@ -23,10 +23,7 @@ export async function POST(request: NextRequest) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))
-      return NextResponse.json(
-        errorData,
-        { status: response.status }
-      )
+      return NextResponse.json(errorData, { status: response.status })
     }
 
     const data = await response.json()
@@ -34,10 +31,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error('[Vocabulary API] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(
-      { error: 'Internal server error', message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }
 }
 
@@ -61,10 +55,7 @@ export async function GET(request: NextRequest) {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))
-      return NextResponse.json(
-        errorData,
-        { status: response.status }
-      )
+      return NextResponse.json(errorData, { status: response.status })
     }
 
     const data = await response.json()
@@ -72,9 +63,6 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     console.error('[Vocabulary API] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(
-      { error: 'Internal server error', message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }
 }

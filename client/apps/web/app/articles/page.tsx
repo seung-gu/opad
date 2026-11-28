@@ -12,7 +12,7 @@ import { usePagination } from '@/hooks/usePagination'
 
 /**
  * Article list page.
- * 
+ *
  * Features:
  * - Display list of articles with metadata
  * - Filter by status
@@ -75,7 +75,7 @@ export default function ArticlesPage() {
   const { currentPage, totalPages, hasNextPage, hasPrevPage, nextSkip, prevSkip } = usePagination({
     total,
     limit,
-    skip
+    skip,
   })
 
   const handleNextPage = () => {
@@ -97,7 +97,9 @@ export default function ArticlesPage() {
       <main className="mx-auto max-w-3xl px-6">
         <section className="pb-8 pt-12">
           <h1 className="font-serif text-[34px] leading-tight text-text-strong">Articles</h1>
-          <p className="mt-2 text-[14px] text-text-dim">{loading ? 'Loading…' : formatArticleCount(total)}</p>
+          <p className="mt-2 text-[14px] text-text-dim">
+            {loading ? 'Loading…' : formatArticleCount(total)}
+          </p>
         </section>
 
         <div className="flex flex-wrap items-baseline justify-between gap-4 border-t border-border-card py-4">

@@ -7,7 +7,13 @@ import MarkdownViewer from '@/components/MarkdownViewer'
 import ArticleStatusBadge from '@/components/ArticleStatusBadge'
 import VocabularyList from '@/components/VocabularyList'
 import SiteHeader from '@/components/SiteHeader'
-import { Article, Vocabulary, TokenUsageRecord, extractAgentName, formatOperationName } from '@opad/libs'
+import {
+  Article,
+  Vocabulary,
+  TokenUsageRecord,
+  extractAgentName,
+  formatOperationName,
+} from '@opad/libs'
 import { fetchWithAuth } from '@/lib/api'
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
 import { formatDate } from '@opad/libs'
@@ -31,11 +37,13 @@ interface AggregatedUsage {
  * Displays loading, empty, or data states without nested ternaries.
  * Aggregates dictionary_search records into cumulative totals.
  */
-function TokenUsageSection({ loading, records }: Readonly<{
+function TokenUsageSection({
+  loading,
+  records,
+}: Readonly<{
   loading: boolean
   records: TokenUsageRecord[]
 }>) {
-
   if (loading) {
     return (
       <section className="border-t border-border-card pt-8">
@@ -65,9 +73,10 @@ function TokenUsageSection({ loading, records }: Readonly<{
     const agentName = extractAgentName(record.metadata)
     // dictionary_search: aggregate by operation+model
     // article_generation: keep separate using record id
-    const key = record.operation === 'dictionary_search'
-      ? `op:dictionary_search:${record.model}`
-      : `id:${record.id}`
+    const key =
+      record.operation === 'dictionary_search'
+        ? `op:dictionary_search:${record.model}`
+        : `id:${record.id}`
 
     const existing = aggregatedMap.get(key)
     if (existing) {
@@ -83,7 +92,7 @@ function TokenUsageSection({ loading, records }: Readonly<{
         completion_tokens: record.completion_tokens,
         total_tokens: record.total_tokens,
         estimated_cost: record.estimated_cost,
-        agent_name: agentName
+        agent_name: agentName,
       })
     }
   }
@@ -113,7 +122,8 @@ function TokenUsageSection({ loading, records }: Readonly<{
       {/* Uncontrolled <details> to avoid scroll jumps on re-render */}
       <details className="mt-5">
         <summary className="cursor-pointer text-[13px] text-accent hover:opacity-80">
-          Breakdown ({aggregatedRecords.length} {aggregatedRecords.length === 1 ? 'operation' : 'operations'})
+          Breakdown ({aggregatedRecords.length}{' '}
+          {aggregatedRecords.length === 1 ? 'operation' : 'operations'})
         </summary>
         <ul className="mt-3">
           {aggregatedRecords.map((record, idx) => (
@@ -121,7 +131,9 @@ function TokenUsageSection({ loading, records }: Readonly<{
               key={`${record.operation}-${record.model}-${record.agent_name || 'default'}-${idx}`}
               className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-t border-border-card py-2.5 text-[13px]"
             >
-              <span className="text-foreground">{formatOperationName(record.operation, record.agent_name)}</span>
+              <span className="text-foreground">
+                {formatOperationName(record.operation, record.agent_name)}
+              </span>
               <span className="flex items-baseline gap-5 text-text-dim">
                 <span className="text-[12px]">{record.model}</span>
                 <span className="tabular-nums">{record.total_tokens.toLocaleString()}</span>
@@ -137,7 +149,7 @@ function TokenUsageSection({ loading, records }: Readonly<{
 
 /**
  * Article detail page.
- * 
+ *
  * Displays:
  * - Article metadata
  * - Article content (markdown)
@@ -194,7 +206,7 @@ export default function ArticleDetailPage() {
     onError: () => {
       setCurrentJobId(null)
       reloadArticleData()
-    }
+    },
   })
 
   // Load article metadata and content
@@ -219,7 +231,7 @@ export default function ArticleDetailPage() {
 
         // Fetch article content
         const contentResponse = await fetchWithAuth(`/api/articles/${articleId}/content`)
-        
+
         if (!contentResponse.ok) {
           if (contentResponse.status === 404) {
             setContent('## Article content is loading...')
@@ -230,7 +242,7 @@ export default function ArticleDetailPage() {
 
         const contentText = await contentResponse.text()
         setContent(contentText)
-        
+
         // Load vocabularies for this article
         try {
           const vocabResponse = await fetchWithAuth(`/api/articles/${articleId}/vocabularies`)
@@ -254,10 +266,10 @@ export default function ArticleDetailPage() {
       fetchArticle()
     }
   }, [articleId])
-  
+
   // Helper to filter out a vocabulary by ID
   const removeVocabularyById = useCallback((vocabId: string) => {
-    setVocabularies(prev => prev.filter(v => v.id !== vocabId))
+    setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
   }, [])
 
   // Listen for vocabulary removal events
@@ -274,49 +286,56 @@ export default function ArticleDetailPage() {
 
   // Fetch token usage function (reusable)
   // isRefresh: true when refreshing existing data (skip loading state to preserve UI)
-  const fetchTokenUsage = useCallback(async (isRefresh = false) => {
-    if (article?.status !== 'completed') return
+  const fetchTokenUsage = useCallback(
+    async (isRefresh = false) => {
+      if (article?.status !== 'completed') return
 
-    if (!isRefresh) {
-      setTokenUsageLoading(true)
-    }
-    try {
-      const response = await fetchWithAuth(`/api/usage/articles/${articleId}`)
-      if (response.ok) {
-        const usageData = await response.json()
-        setTokenUsage(usageData)
-      }
-    } catch (error_) {
-      console.error('Error fetching token usage:', error_)
-      // Silent fail - token usage is not critical
-    } finally {
       if (!isRefresh) {
-        setTokenUsageLoading(false)
+        setTokenUsageLoading(true)
       }
-    }
-  }, [article?.status, articleId])
+      try {
+        const response = await fetchWithAuth(`/api/usage/articles/${articleId}`)
+        if (response.ok) {
+          const usageData = await response.json()
+          setTokenUsage(usageData)
+        }
+      } catch (error_) {
+        console.error('Error fetching token usage:', error_)
+        // Silent fail - token usage is not critical
+      } finally {
+        if (!isRefresh) {
+          setTokenUsageLoading(false)
+        }
+      }
+    },
+    [article?.status, articleId],
+  )
 
   // Fetch token usage when article is completed
   useEffect(() => {
     fetchTokenUsage()
   }, [fetchTokenUsage])
-  
+
   // Handle vocabulary addition
   const handleAddVocabulary = (newVocab: Vocabulary) => {
-    setVocabularies(prev => {
+    setVocabularies((prev) => {
       // Check if already exists (avoid duplicates)
-      if (prev.some(v => v.id === newVocab.id || v.lemma.toLowerCase() === newVocab.lemma.toLowerCase())) {
+      if (
+        prev.some(
+          (v) => v.id === newVocab.id || v.lemma.toLowerCase() === newVocab.lemma.toLowerCase(),
+        )
+      ) {
         return prev
       }
       return [...prev, newVocab]
     })
   }
-  
+
   // Handle vocabulary deletion
   const handleDeleteVocabulary = async (vocabId: string) => {
     try {
       await deleteVocabulary(vocabId)
-      setVocabularies(prev => prev.filter(v => v.id !== vocabId))
+      setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
     } catch (error_) {
       console.error('Failed to delete vocabulary:', error_)
     }
@@ -361,12 +380,16 @@ export default function ArticleDetailPage() {
 
       <main className="mx-auto max-w-3xl px-6">
         <article className="pb-12 pt-10">
-          <Link href="/articles" className="text-[13px] text-text-dim transition-colors hover:text-accent">
+          <Link
+            href="/articles"
+            className="text-[13px] text-text-dim transition-colors hover:text-accent"
+          >
             All articles
           </Link>
 
           <p className="mt-8 font-serif text-[14px] italic text-text-dim">
-            {article.language} · Level {article.level} · {article.length} words · {formatDate(article.created_at)}
+            {article.language} · Level {article.level} · {article.length} words ·{' '}
+            {formatDate(article.created_at)}
             {article.status !== 'completed' && (
               <>
                 {' · '}
@@ -392,14 +415,17 @@ export default function ArticleDetailPage() {
                   style={{ width: `${progress.progress}%` }}
                 />
               </div>
-              {progress.error && <p className="mt-2 text-[13px] text-accent-danger">{progress.error}</p>}
+              {progress.error && (
+                <p className="mt-2 text-[13px] text-accent-danger">{progress.error}</p>
+              )}
             </div>
           )}
 
           {content ? (
             <>
               <p className="mt-6 max-w-[66ch] border-l-2 border-border-card pl-4 text-[13px] leading-relaxed text-text-dim">
-                Click any word to look it up. Words you save are marked in the text and collected below.
+                Click any word to look it up. Words you save are marked in the text and collected
+                below.
               </p>
               <div className="mt-8">
                 {/*

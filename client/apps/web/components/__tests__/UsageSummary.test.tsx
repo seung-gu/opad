@@ -23,13 +23,13 @@ describe('UsageSummary', () => {
     total_cost: 0.0042,
     by_operation: {
       dictionary_search: { tokens: 45230, cost: 0.0008, count: 120 },
-      article_generation: { tokens: 80200, cost: 0.0034, count: 8 }
+      article_generation: { tokens: 80200, cost: 0.0034, count: 8 },
     },
     daily_usage: [
       { date: '2026-01-28', tokens: 3000, cost: 0.001 },
       { date: '2026-01-29', tokens: 5000, cost: 0.002 },
-      { date: '2026-01-30', tokens: 7000, cost: 0.003 }
-    ]
+      { date: '2026-01-30', tokens: 7000, cost: 0.003 },
+    ],
   }
 
   describe('rendering total tokens and cost', () => {
@@ -108,9 +108,9 @@ describe('UsageSummary', () => {
         total_tokens: 5000,
         total_cost: 0.001,
         by_operation: {
-          dictionary_search: { tokens: 5000, cost: 0.001, count: 1 }
+          dictionary_search: { tokens: 5000, cost: 0.001, count: 1 },
         },
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={summaryWithSingleRequest} days={30} />)
@@ -123,7 +123,7 @@ describe('UsageSummary', () => {
         total_tokens: 0,
         total_cost: 0,
         by_operation: {},
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={summaryWithNoOperations} days={30} />)
@@ -178,8 +178,8 @@ describe('UsageSummary', () => {
         daily_usage: Array.from({ length: 30 }, (_, i) => ({
           date: `2026-01-${String(i + 1).padStart(2, '0')}`,
           tokens: 1000 + i * 100,
-          cost: 0.001 + i * 0.0001
-        }))
+          cost: 0.001 + i * 0.0001,
+        })),
       }
 
       render(<UsageSummary summary={manyDays} days={30} />)
@@ -194,9 +194,9 @@ describe('UsageSummary', () => {
         total_tokens: 100,
         total_cost: 0.001,
         by_operation: {
-          dictionary_search: { tokens: 100, cost: 0.001, count: 1 }
+          dictionary_search: { tokens: 100, cost: 0.001, count: 1 },
         },
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={summaryNoDaily} days={30} />)
@@ -209,7 +209,7 @@ describe('UsageSummary', () => {
         total_tokens: 0,
         total_cost: 0,
         by_operation: {},
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={summaryNoDaily} days={30} />)
@@ -239,11 +239,9 @@ describe('UsageSummary', () => {
         total_tokens: 0,
         total_cost: 0,
         by_operation: {
-          dictionary_search: { tokens: 0, cost: 0, count: 0 }
+          dictionary_search: { tokens: 0, cost: 0, count: 0 },
         },
-        daily_usage: [
-          { date: '2026-01-30', tokens: 0, cost: 0 }
-        ]
+        daily_usage: [{ date: '2026-01-30', tokens: 0, cost: 0 }],
       }
 
       render(<UsageSummary summary={summaryWithZeros} days={30} />)
@@ -256,9 +254,9 @@ describe('UsageSummary', () => {
     it('should format large token numbers correctly', () => {
       const largeTokenSummary: TokenUsageSummary = {
         total_tokens: 1234567890,
-        total_cost: 123456.7890,
+        total_cost: 123456.789,
         by_operation: {},
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={largeTokenSummary} days={30} />)
@@ -272,9 +270,9 @@ describe('UsageSummary', () => {
         total_tokens: 1,
         total_cost: 0.0001,
         by_operation: {
-          dictionary_search: { tokens: 1, cost: 0.0001, count: 1 }
+          dictionary_search: { tokens: 1, cost: 0.0001, count: 1 },
         },
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={smallCostSummary} days={30} />)
@@ -301,8 +299,8 @@ describe('UsageSummary', () => {
         daily_usage: [
           { date: '2026-02-28', tokens: 1000, cost: 0.001 },
           { date: '2026-12-31', tokens: 2000, cost: 0.002 },
-          { date: '2026-03-01', tokens: 3000, cost: 0.003 }
-        ]
+          { date: '2026-03-01', tokens: 3000, cost: 0.003 },
+        ],
       }
 
       render(<UsageSummary summary={variousDates} days={30} />)
@@ -331,9 +329,9 @@ describe('UsageSummary', () => {
         total_tokens: 1000,
         total_cost: 0.001,
         by_operation: {
-          custom_operation: { tokens: 1000, cost: 0.001, count: 1 }
+          custom_operation: { tokens: 1000, cost: 0.001, count: 1 },
         },
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={summaryUnknownOp} days={30} />)
@@ -348,9 +346,9 @@ describe('UsageSummary', () => {
         total_tokens: 100,
         total_cost: 0.001,
         by_operation: {
-          dictionary_search: { tokens: 100, cost: 0.001, count: 1 }
+          dictionary_search: { tokens: 100, cost: 0.001, count: 1 },
         },
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={emptyDailySummary} days={30} />)
@@ -366,9 +364,7 @@ describe('UsageSummary', () => {
         total_tokens: 0,
         total_cost: 0,
         by_operation: {},
-        daily_usage: [
-          { date: '2026-01-30', tokens: 0, cost: 0 }
-        ]
+        daily_usage: [{ date: '2026-01-30', tokens: 0, cost: 0 }],
       }
 
       render(<UsageSummary summary={emptyOperationsSummary} days={30} />)
@@ -382,7 +378,7 @@ describe('UsageSummary', () => {
         total_tokens: 0,
         total_cost: 0,
         by_operation: {},
-        daily_usage: []
+        daily_usage: [],
       }
 
       render(<UsageSummary summary={emptySummary} days={30} />)
@@ -399,11 +395,9 @@ describe('UsageSummary', () => {
         total_tokens: 5000,
         total_cost: 0.005,
         by_operation: {
-          dictionary_search: { tokens: 5000, cost: 0.005, count: 50 }
+          dictionary_search: { tokens: 5000, cost: 0.005, count: 50 },
         },
-        daily_usage: [
-          { date: '2026-01-30', tokens: 5000, cost: 0.005 }
-        ]
+        daily_usage: [{ date: '2026-01-30', tokens: 5000, cost: 0.005 }],
       }
 
       render(<UsageSummary summary={singleOpSummary} days={30} />)
@@ -418,9 +412,7 @@ describe('UsageSummary', () => {
         total_tokens: 1000,
         total_cost: 0.001,
         by_operation: {},
-        daily_usage: [
-          { date: '2026-01-30', tokens: 1000, cost: 0.001 }
-        ]
+        daily_usage: [{ date: '2026-01-30', tokens: 1000, cost: 0.001 }],
       }
 
       render(<UsageSummary summary={singleDaySummary} days={30} />)
@@ -438,8 +430,8 @@ describe('UsageSummary', () => {
         daily_usage: Array.from({ length: 30 }, (_, i) => ({
           date: `2025-12-${String(i + 2).padStart(2, '0')}`,
           tokens: 10000,
-          cost: 0.01
-        }))
+          cost: 0.01,
+        })),
       }
 
       render(<UsageSummary summary={largeDailySummary} days={30} />)
@@ -471,7 +463,7 @@ describe('UsageSummary', () => {
       render(<UsageSummary summary={mockSummary} days={30} />)
 
       const progressElements = screen.queryAllByRole('progressbar')
-      progressElements.forEach(element => {
+      progressElements.forEach((element) => {
         expect(element).toHaveAttribute('aria-label')
       })
     })

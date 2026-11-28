@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from adapter.fake.article_repository import FakeArticleRepository
-from adapter.fake.job_queue import FakeJobQueueAdapter
+from adapter.outbound.fake.article_repository import FakeArticleRepository
+from adapter.outbound.fake.job_queue import FakeJobQueueAdapter
 from domain.model.article import (
     Article,
     ArticleInputs,
@@ -21,16 +21,16 @@ from domain.model.errors import (
     EnqueueError,
 )
 from services.article_submission_service import (
+    ArticleSubmissionService,
     _check_duplicate,
     _enqueue_job,
-    submit_generation,
 )
 
 TEST_INPUTS = ArticleInputs(language="German", level="B2", length="500", topic="AI")
 
 
 class TestSubmitGeneration(unittest.TestCase):
-    """Test submit_generation function."""
+    """Test ArticleSubmissionService.submit_generation."""
 
     def setUp(self):
         """Set up test fixtures."""
@@ -39,11 +39,9 @@ class TestSubmitGeneration(unittest.TestCase):
 
     def test_submit_generation_success(self):
         """Test successful article submission."""
-        article = submit_generation(
+        article = ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=False,
         )
 
@@ -56,11 +54,9 @@ class TestSubmitGeneration(unittest.TestCase):
 
     def test_submit_generation_creates_article_in_repo(self):
         """Test that submitted article is saved to repository."""
-        article = submit_generation(
+        article = ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=False,
         )
 
@@ -70,11 +66,9 @@ class TestSubmitGeneration(unittest.TestCase):
 
     def test_submit_generation_enqueues_job(self):
         """Test that job is enqueued in job queue."""
-        article = submit_generation(
+        article = ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=False,
         )
 
@@ -85,38 +79,30 @@ class TestSubmitGeneration(unittest.TestCase):
 
     def test_submit_generation_raises_duplicate_error(self):
         """Test that duplicate article raises DuplicateArticleError."""
-        submit_generation(
+        ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=False,
         )
 
         with self.assertRaises(DuplicateArticleError):
-            submit_generation(
+            ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
                 inputs=TEST_INPUTS,
                 user_id="user-123",
-                repo=self.repo,
-                job_queue=self.job_queue,
                 force=False,
             )
 
     def test_submit_generation_force_skips_duplicate_check(self):
         """Test that force=True bypasses duplicate checking."""
-        submit_generation(
+        ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=False,
         )
 
-        article = submit_generation(
+        article = ArticleSubmissionService(self.repo, self.job_queue).submit_generation(
             inputs=TEST_INPUTS,
             user_id="user-123",
-            repo=self.repo,
-            job_queue=self.job_queue,
             force=True,
         )
 
@@ -130,11 +116,9 @@ class TestSubmitGeneration(unittest.TestCase):
         mock_job_queue = MagicMock()
 
         with self.assertRaises(DomainError) as ctx:
-            submit_generation(
+            ArticleSubmissionService(mock_repo, mock_job_queue).submit_generation(
                 inputs=TEST_INPUTS,
                 user_id="user-123",
-                repo=mock_repo,
-                job_queue=mock_job_queue,
                 force=False,
             )
 
@@ -152,11 +136,9 @@ class TestSubmitGeneration(unittest.TestCase):
         mock_job_queue.enqueue.return_value = False
 
         with self.assertRaises(EnqueueError) as ctx:
-            submit_generation(
+            ArticleSubmissionService(mock_repo, mock_job_queue).submit_generation(
                 inputs=TEST_INPUTS,
                 user_id="user-123",
-                repo=mock_repo,
-                job_queue=mock_job_queue,
                 force=False,
             )
 

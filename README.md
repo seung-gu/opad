@@ -53,10 +53,13 @@ For detailed architecture documentation, see [ARCHITECTURE.md](./docs/ARCHITECTU
 
    # Node.js / monorepo
    pnpm install
-   pnpm prepare
+
+   # Git hooks (ruff, API type regeneration) — once per clone
+   git config --unset core.hooksPath   # only if this clone used the old Husky hook
+   uv run pre-commit install
    ```
 
-   > If you make backend API changes under `server/api`, regenerate the shared client types with:
+   > If you make backend API changes under `server/adapter/inbound/api`, regenerate the shared client types with:
    > ```bash
    > pnpm export:openapi
    > pnpm generate:types
@@ -80,10 +83,10 @@ For detailed architecture documentation, see [ARCHITECTURE.md](./docs/ARCHITECTU
 4. **Run services** (in separate terminals):
    ```bash
    # API (Terminal 1)
-   PYTHONPATH=server uvicorn api.main:app --reload --port 8001
+   PYTHONPATH=server uvicorn adapter.inbound.api.main:app --reload --port 8001
    
    # Worker (Terminal 2)
-   PYTHONPATH=server uv run python -m worker.main
+   PYTHONPATH=server uv run python -m adapter.inbound.worker.main
    
    # Web (Terminal 3)
    cd client/apps/web
@@ -163,14 +166,14 @@ For detailed information on the pipeline architecture, see the **[API Types READ
 
 ### Automatic Type Regeneration
 
-A **Husky pre-commit hook** automatically regenerates types when you modify API contracts:
+A **pre-commit hook** (`.pre-commit-config.yaml`, installed with `uv run pre-commit install`) regenerates types when you modify API contracts:
 
 ```bash
 # Triggered when modifying any of these files:
-server/api/main.py
-server/api/models.py
-server/api/routes/*.py
-server/api/dependencies.py
+server/adapter/inbound/api/main.py
+server/adapter/inbound/api/models.py
+server/adapter/inbound/api/routes/*.py
+server/adapter/inbound/api/dependencies.py
 ```
 
 The hook runs:
@@ -178,7 +181,9 @@ The hook runs:
 pnpm export:openapi && pnpm generate:types
 ```
 
-Then stages the generated files for commit.
+If the generated files change, the commit stops. Stage them with `git add` and commit again.
+
+CI (`.github/workflows/ci.yml`) runs the same regeneration on every pull request and fails if the committed files are stale, so a clone without the hook is still caught.
 
 ### Manual Type Generation
 
@@ -201,6 +206,35 @@ Both web and mobile packages validate types during build:
 pnpm --filter @opad/web exec tsc --noEmit
 pnpm --filter @opad/mobile exec tsc --noEmit
 ```
+
+## Contributing
+
+Branch from `dev`. Name the branch `<type>/<issue number>-<short-description>` (e.g. `refactor/225-inbound-ports`). Maintenance without an issue uses `chore/<short-description>`, and docs without an issue use `docs/<short-description>`. Use lowercase letters, digits, `.`, `_`, `-` only.
+
+| type | When |
+| --- | --- |
+| `feat` | Feature issue |
+| `fix` | Bug issue |
+| `refactor` | Task with the `refactor` label (same behavior, new structure) |
+| `docs` | Task with the `documentation` label (no number if there is no issue) |
+| `task` | Any other Task (config, infra, observability) |
+| `chore` | Small maintenance without an issue (dependencies, config files) |
+
+The PR check `Branch name` enforces this pattern:
+
+```
+^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$
+```
+
+History is semi-linear: every PR starts from the tip of its target and closes with one merge commit.
+
+| Target | How a PR gets in | Enforced by |
+| --- | --- | --- |
+| `dev` | Rebase the branch onto the tip of `dev`, then merge commit | Ruleset `dev` (merge commit only, branch must be up to date), PR check `No merge commits` |
+| `main` | Merge commit, from `dev` only | Ruleset `main` (merge commit only), PR check `Branch name` |
+
+- `No merge commits`: a PR branch to `dev` must not contain merge commits. Bring in `dev` with `git rebase origin/dev` and a force push (or "Update with rebase"), not with a merge.
+- A PR to `main` from any branch other than `dev` fails `Branch name`.
 
 ## Documentation
 

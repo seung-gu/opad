@@ -94,7 +94,7 @@ sequenceDiagram
     participant MongoDB
     
     Web->>API: POST /articles/generate
-    API->>API: article_submission_service.submit_generation()
+    API->>API: ArticleSubmissionService.submit_generation()
     API->>MongoDB: Check duplicates (repo.find_duplicate)
     API->>MongoDB: Article.create() + repo.save()
     API->>Redis: job_queue.enqueue() via JobQueuePort
@@ -103,7 +103,7 @@ sequenceDiagram
     Worker->>Redis: job_queue.dequeue() via JobQueuePort
     Redis-->>Worker: JobContext
 
-    Worker->>Worker: article_generation_service.generate_article()
+    Worker->>Worker: ArticleGenerationService.generate_article()
     Worker->>CrewAI: generator.generate() via ArticleGeneratorPort
     CrewAI-->>Worker: GenerationResult (domain DTO)
 
@@ -137,7 +137,7 @@ sequenceDiagram
 | **Worker** | **CrewAI** | Function Call (via ArticleGeneratorPort / CrewAIArticleGenerator) | Article 생성 |
 | **Worker** | **MongoDB** | (via Repository adapters) | Article content 저장 (ArticleRepository), Token usage 저장 (TokenUsageRepository) |
 
-**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). API의 모든 Port/Repository는 `api/dependencies.py`(Composition Root)에서 생성되어 FastAPI `Depends()`로 주입됩니다. Worker의 Port/Adapter는 `worker/main.py`에서 직접 생성됩니다.
+**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 `get_services()`로 서비스를 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
 
 ### Redis 데이터 구조
 
@@ -277,7 +277,7 @@ queued → running → completed / failed
 
 ### Overview
 
-The project uses hexagonal architecture (ports and adapters) for both persistence and external service integration. This pattern decouples business logic from infrastructure concerns (MongoDB, Redis, external APIs, LLM providers) by introducing explicit boundaries between layers. All MongoDB access goes through Protocol-based repository interfaces (`adapter/mongodb/`), and all external service calls go through Protocol-based port interfaces with adapters in `adapter/external/` (production) and `adapter/fake/` (testing).
+The project uses hexagonal architecture (ports and adapters) for both persistence and external service integration. This pattern decouples business logic from infrastructure concerns (MongoDB, Redis, external APIs, LLM providers) by introducing explicit boundaries between layers. All MongoDB access goes through Protocol-based repository interfaces (`adapter/outbound/mongodb/`), and all external service calls go through Protocol-based port interfaces with adapters in `adapter/outbound/` (production) and `adapter/outbound/fake/` (testing).
 
 **Motivation:**
 - Enable unit testing without MongoDB or external APIs (swap in fake adapters)
@@ -287,8 +287,10 @@ The project uses hexagonal architecture (ports and adapters) for both persistenc
 
 **Dependency flow:**
 ```
-api/worker (Driving) --> services --> domain <-- ports <-- adapters (Driven)
+adapter/inbound/{api,worker} (Driving) --> port/inbound --> services --> domain <-- port/outbound <-- adapters (Driven)
 ```
+
+Driving adapters call services only through inbound ports (`port/inbound/`). Services implement those ports and reach infrastructure only through outbound ports (`port/outbound/`). The composition roots in `bootstrap/` build the services and wire adapters into them. Outside `bootstrap/`, only `adapter/inbound/api/dependencies.py` (repository getters for routes that do not go through a service) still creates adapters.
 
 ### Component Diagram (C4 Level 3)
 
@@ -307,19 +309,22 @@ The diagram contains **31 edges**, each color-coded by CQRS (Command Query Respo
 ```
 API Service (FastAPI :8001)        Worker Service
   Routes (Entrypoint)                processor.py -> run_worker_loop()
-    articles.py (generate, list)       -> process_job() -> generate_article()
+    articles.py (generate, list)       -> process_job() -> ArticleGenerationServicePort.generate_article()
     dictionary.py (search)
     vocabulary.py (CRUD + aggregates)
+  Inbound Ports (ABC)
+    ArticleSubmissionServicePort / ArticleGenerationServicePort
+    AuthServicePort / DictionaryServicePort / TokenUsageServicePort / VocabularyServicePort
   Service Layer
-    article_submission_service (submit_generation) / article_generation_service (generate_article)
-    dictionary_service / token_usage_service
-    lemma_extraction / sense_selection
+    ArticleSubmissionService (submit_generation) / ArticleGenerationService (generate_article)
+    DictionaryService / TokenUsageService / VocabularyService
+    lemma_extraction / sense_selection (module functions)
 
 Domain
   Article (+ SourceInfo, EditRecord, GenerationResult) / ArticleInputs / Articles
   JobContext / CEFRLevel / LLMCallResult / TokenUsage / Vocabulary / Errors
 
-Ports (Protocol)
+Outbound Ports (Protocol)
   LLMPort / DictionaryPort / NLPPort / JobQueuePort / ArticleGeneratorPort
   VocabularyRepository / TokenUsageRepository / ArticleRepository
 
@@ -368,7 +373,7 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 - **`Vocabulary`** — Rich Domain Model with factory (`create()`), ownership verification (`check_ownership()`), and identity tracking (`IDENTITY_FIELDS`). `create()` factory generates UUIDs and sets timestamps. `check_ownership()` raises `PermissionDeniedError` on mismatch.
 - **`GrammaticalInfo`** — Groups optional grammatical metadata (`pos`, `gender`, `phonetics`, `conjugations`, `examples`). No `level` -- level is on `Vocabulary`/`LookupResult`.
 - **`SenseResult`** — Holds definition and examples selected from dictionary entries.
-- **`LookupResult`** — Frozen value object returned by `dictionary_service.lookup()`. Combines lemma, definition, related_words, level, and `GrammaticalInfo`.
+- **`LookupResult`** — Frozen value object returned by `DictionaryService.lookup()`. Combines lemma, definition, related_words, level, and `GrammaticalInfo`.
 - **`VocabularyCount`** — Composite model combining a vocabulary entry with its aggregated count and article IDs.
 
 #### Language (`domain/model/language.py`)
@@ -381,6 +386,10 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 
 - **`LLMCallResult`** — Frozen value object from a single LLM API call. Fields: `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `estimated_cost`, `provider`.
 - **`TokenUsage`** — Entity tracking who used how many tokens for which operation. Persisted by adapter. Provides `from_llm_result()` factory classmethod that creates a `TokenUsage` record from an `LLMCallResult`, setting ID, timestamps, and mapping fields automatically. Used by both dictionary service (per-step tracking) and token usage service (per-agent tracking).
+
+#### Writing (`domain/model/writing.py`)
+
+- **`CheckResult`** — Frozen pydantic `BaseModel`, the result of `WritingServicePort.check_article()`. `issues` block the article, `warnings` do not; `ok` is `True` when `issues` is empty.
 
 #### Domain Errors (`domain/model/errors.py`)
 
@@ -398,32 +407,51 @@ Domain models and services raise these exceptions; route handlers catch and map 
 
 ### Ports (`server/port/`)
 
-Each port defines a contract using Python's `Protocol` (structural typing). No explicit inheritance required -- any class with matching method signatures satisfies the protocol, supporting duck typing with IDE/mypy type checking.
+Outbound ports (`port/outbound/`) define a contract using Python's `Protocol` (structural typing). No explicit inheritance required -- any class with matching method signatures satisfies the protocol, supporting duck typing with IDE/mypy type checking.
+
+Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each service class in `services/` inherits its port, and driving adapters (routes, worker processor) and other services depend on the port type, not the class.
+
+**Inbound Ports (Service Interfaces):**
+
+| Port | File | Implementation | Methods |
+|------|------|----------------|---------|
+| `ArticleSubmissionServicePort` | `port/inbound/article_submission.py` | `ArticleSubmissionService(repo, job_queue)` | `submit_generation(inputs, user_id, force=False) -> Article` |
+| `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
+| `AuthServicePort` | `port/inbound/auth.py` | `AuthService(repo)` | `register(email, password, name)`, `authenticate(email, password)` |
+| `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> LookupResult` |
+| `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
+| `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
+| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
+| `WritingServicePort` | `port/inbound/writing.py` | `WritingService()` | `get_writing_guide(language, level=None, length=None)`, `check_article(text, length=None, source=None) -> CheckResult` |
+
+`DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
+
+Ports and repositories go into the constructor, so the methods take only request data. `ArticleGenerationService` receives `VocabularyServicePort` and `TokenUsageServicePort`, not the repositories behind them. `lemma_extraction` and `sense_selection` stay module functions that `DictionaryService` calls.
 
 **External Service Ports:**
 
 | Port | File | Purpose | Key Methods |
 |------|------|---------|-------------|
-| `DictionaryPort` | `port/dictionary.py` | Dictionary API integration. Encapsulates entry-structure knowledge so the service layer only deals with domain types. | `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` |
-| `LLMPort` | `port/llm.py` | Provider-agnostic LLM calls with token tracking. Also defines port-level exceptions (`LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError`). | `call(messages, model, timeout) -> (str, LLMCallResult)`, `estimate_cost()` |
-| `NLPPort` | `port/nlp.py` | Linguistic analysis (e.g., Stanza). Returns dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts`. | `extract(word, sentence) -> dict | None` |
-| `JobQueuePort` | `port/job_queue.py` | Job queue operations. API uses `enqueue()`, `get_status()`, `get_stats()`. Worker uses `dequeue()`, `update_status()`. | `enqueue()`, `dequeue()`, `get_status()`, `update_status()`, `get_stats()`, `ping()` |
-| `ArticleGeneratorPort` | `port/article_generator.py` | Article generation. Returns framework-agnostic `GenerationResult`, decoupling from CrewAI. | `generate(inputs, vocabulary) -> GenerationResult` |
+| `DictionaryPort` | `port/outbound/dictionary.py` | Dictionary API integration. Encapsulates entry-structure knowledge so the service layer only deals with domain types. | `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` |
+| `LLMPort` | `port/outbound/llm.py` | Provider-agnostic LLM calls with token tracking. Also defines port-level exceptions (`LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError`). | `call(messages, model, timeout) -> (str, LLMCallResult)`, `estimate_cost()` |
+| `NLPPort` | `port/outbound/nlp.py` | Linguistic analysis (e.g., Stanza). Returns dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts`. | `extract(word, sentence) -> dict | None` |
+| `JobQueuePort` | `port/outbound/job_queue.py` | Job queue operations. API uses `enqueue()`, `get_status()`, `get_stats()`. Worker uses `dequeue()`, `update_status()`. | `enqueue()`, `dequeue()`, `get_status()`, `update_status()`, `get_stats()`, `ping()` |
+| `ArticleGeneratorPort` | `port/outbound/article_generator.py` | Article generation. Returns framework-agnostic `GenerationResult`, decoupling from CrewAI. | `generate(inputs, vocabulary) -> GenerationResult` |
 
 **Repository Ports (Persistence):**
 
 | Port | File | Purpose | Key Methods |
 |------|------|---------|-------------|
-| `ArticleRepository` | `port/article_repository.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
-| `UserRepository` | `port/user_repository.py` | User CRUD + login tracking. | `create()`, `get_by_email()`, `get_by_id()`, `update_last_login()` |
-| `VocabularyRepository` | `port/vocabulary_repository.py` | Vocabulary entry CRUD + aggregate queries. | `save()`, `find_duplicate()`, `get_by_id()`, `find()`, `update_span_id()`, `delete()`, `count_by_lemma()`, `find_lemmas()` |
-| `TokenUsageRepository` | `port/token_usage_repository.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
+| `ArticleRepository` | `port/outbound/repository/article.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
+| `UserRepository` | `port/outbound/repository/user.py` | User CRUD + login tracking. | `create()`, `get_by_email()`, `get_by_id()`, `update_last_login()` |
+| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Vocabulary entry CRUD + aggregate queries. | `save()`, `find_duplicate()`, `get_by_id()`, `find()`, `update_span_id()`, `delete()`, `count_by_lemma()`, `find_lemmas()` |
+| `TokenUsageRepository` | `port/outbound/repository/token_usage.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
 
 `MongoVocabularyRepository` satisfies `VocabularyRepository` via duck typing. The API injects `VocabularyRepository` for both CRUD and aggregate queries. The Worker uses `VocabularyRepository.find_lemmas()` for vocabulary-aware article generation.
 
 ### Adapters
 
-#### MongoDB Adapters (`server/adapter/mongodb/`)
+#### MongoDB Adapters (`server/adapter/outbound/mongodb/`)
 
 All MongoDB adapters follow the same pattern:
 - Receive a `pymongo.Database` instance via constructor injection
@@ -438,24 +466,24 @@ All MongoDB adapters follow the same pattern:
 | `MongoVocabularyRepository` | `vocabulary_repository.py` | `vocabularies` | `Vocabulary` |
 | `MongoTokenUsageRepository` | `token_usage_repository.py` | `token_usage` | `TokenUsage` |
 
-**Shared utilities in `adapter/mongodb/`:**
+**Shared utilities in `adapter/outbound/mongodb/`:**
 - `indexes.py`: `create_index_safe()` with conflict resolution, `ensure_all_indexes(db)` called at app startup
 - `stats.py`: `get_database_stats(db)` and `get_vocabulary_stats(db)` for the `/stats` endpoint
 - `connection.py`: MongoDB client singleton (`get_mongodb_client()`, `DATABASE_NAME`)
 
-#### External Service Adapters (`server/adapter/external/`, `server/adapter/nlp/`, `server/adapter/queue/`, `server/adapter/crew/`)
+#### External Service Adapters (`server/adapter/outbound/{free_dictionary,litellm,serper_news,stanza,redis_job_queue}.py`, `server/adapter/outbound/crew/`)
 
 Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP processing, job queue operations, and article generation. These implement the `DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`, and `ArticleGeneratorPort` protocols respectively.
 
 | Adapter | File | Port | External Service |
 |---------|------|------|------------------|
-| `FreeDictionaryAdapter` | `adapter/external/free_dictionary.py` | `DictionaryPort` | Free Dictionary API |
-| `LiteLLMAdapter` | `adapter/external/litellm.py` | `LLMPort` | LLM providers via LiteLLM |
-| `StanzaAdapter` | `adapter/nlp/stanza.py` | `NLPPort` | Stanza NLP (local) |
-| `RedisJobQueueAdapter` | `adapter/queue/redis_job_queue.py` | `JobQueuePort` | Redis (queue + status) |
-| `CrewAIArticleGenerator` | `adapter/crew/article_generator.py` | `ArticleGeneratorPort` | CrewAI pipeline |
+| `FreeDictionaryAdapter` | `adapter/outbound/free_dictionary.py` | `DictionaryPort` | Free Dictionary API |
+| `LiteLLMAdapter` | `adapter/outbound/litellm.py` | `LLMPort` | LLM providers via LiteLLM |
+| `StanzaAdapter` | `adapter/outbound/stanza.py` | `NLPPort` | Stanza NLP (local) |
+| `RedisJobQueueAdapter` | `adapter/outbound/redis_job_queue.py` | `JobQueuePort` | Redis (queue + status) |
+| `CrewAIArticleGenerator` | `adapter/outbound/crew/article_generator.py` | `ArticleGeneratorPort` | CrewAI pipeline |
 
-**FreeDictionaryAdapter** (`adapter/external/free_dictionary.py`):
+**FreeDictionaryAdapter** (`adapter/outbound/free_dictionary.py`):
 - Implements all `DictionaryPort` methods: `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()`
 - `fetch()`: Fetches raw dictionary entries from the Free Dictionary API with reflexive pronoun stripping, retry logic (3 attempts with exponential backoff), and error handling
 - `build_sense_listing()`: Formats entries into a numbered listing for LLM sense selection
@@ -463,18 +491,18 @@ Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP proce
 - `extract_grammar()`: Extracts POS, phonetics, forms, and gender from entries
 - Returns `list[dict] | None` from `fetch()` (raw entries, not DTOs)
 
-**LiteLLMAdapter** (`adapter/external/litellm.py`):
+**LiteLLMAdapter** (`adapter/outbound/litellm.py`):
 - Implements `LLMPort.call()` and `estimate_cost()` using LiteLLM's `acompletion()` and `cost_per_token()`
 - Maps LiteLLM exceptions to port-level errors (`LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError`)
 - Returns `tuple[str, LLMCallResult]` with token counts and estimated cost
 
-**StanzaAdapter** (`adapter/nlp/stanza.py`):
+**StanzaAdapter** (`adapter/outbound/stanza.py`):
 - Implements `NLPPort.extract()` -- runs Stanza German pipeline for dependency parsing
 - Returns a dict with linguistic primitives: `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts`
 - Provides `preload()` method for eagerly loading the German pipeline (~349MB) at API startup
-- Singleton pattern via `get_nlp_port()` in `api/dependencies.py`
+- One instance per process via `get_nlp()` (`@lru_cache`) in `bootstrap/api.py`
 
-**RedisJobQueueAdapter** (`adapter/queue/redis_job_queue.py`):
+**RedisJobQueueAdapter** (`adapter/outbound/redis_job_queue.py`):
 - Implements all `JobQueuePort` methods: `enqueue()`, `dequeue()`, `get_status()`, `update_status()`, `get_stats()`, `ping()`
 - `enqueue()`: RPUSH job JSON to `opad:jobs` list
 - `dequeue()`: BLPOP from `opad:jobs`, returns parsed `JobContext` domain object
@@ -483,14 +511,14 @@ Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP proce
 - Cached Redis client with automatic reconnection and connection failure tracking
 - Used by both API (enqueue, status queries) and Worker (dequeue, status updates)
 
-**CrewAIArticleGenerator** (`adapter/crew/article_generator.py`):
+**CrewAIArticleGenerator** (`adapter/outbound/crew/article_generator.py`):
 - Implements `ArticleGeneratorPort.generate()` -- runs the CrewAI pipeline and returns a `GenerationResult`
 - Receives `JobQueuePort` via constructor for progress tracking through `JobProgressListener`
 - `generate()` receives `job_id`/`article_id` as parameters (no mutable state) and passes them to `JobProgressListener`
 - Converts `ReviewedArticle` (CrewAI Pydantic model) to `GenerationResult` (domain DTO) with `SourceInfo` and `EditRecord` value objects
 - Uses `crewai_event_bus.scoped_handlers()` for isolated event listener lifecycle
 
-**CrewAI Pipeline** (`adapter/crew/`):
+**CrewAI Pipeline** (`adapter/outbound/crew/`):
 - `crew.py`: `ReadingMaterialCreator` -- CrewAI crew definition with 4 agents and 4 tasks
 - `main.py`: `run()` function and `CrewResult` container with `get_agent_usage()` returning `list[tuple[str, LLMCallResult]]` -- converts raw CrewAI data to domain objects including cost via `litellm.cost_per_token()`
 - `models.py`: Pydantic models for CrewAI task outputs (`NewsArticle`, `SelectedArticle`, `ReviewedArticle`) with `to_source_info()` and `to_edit_record()` converters to domain value objects
@@ -498,7 +526,7 @@ Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP proce
 - `guardrails.py`: JSON output repair for CrewAI task outputs
 - `config/agents.yaml`, `config/tasks.yaml`: Agent and task configuration
 
-#### Fake Adapters (`server/adapter/fake/`)
+#### Fake Adapters (`server/adapter/outbound/fake/`)
 
 In-memory adapters for unit testing. No external dependencies required.
 
@@ -526,26 +554,54 @@ In-memory adapters for unit testing. No external dependencies required.
 
 ### Composition Root (Dependency Injection)
 
-#### FastAPI (`server/api/dependencies.py`)
+`server/bootstrap/` holds the two composition roots, where services get their adapters. The one exception is the repository getters in `adapter/inbound/api/dependencies.py`, used by routes that do not go through a service. They are split because the API image has Stanza but not CrewAI, and the worker image the opposite.
 
-Factory functions return port-typed instances, injected into route handlers via `Depends()`. A private `_get_db()` helper centralizes the database connection (raises 503 if unavailable).
+#### API (`server/bootstrap/api.py`)
 
-| Factory | Returns | Adapter |
+`bootstrap_api(db)` fills `ApiServices` (`adapter/inbound/api/api_services.py`), a dataclass whose fields are typed by inbound port. `ApiServices` holds only port types, so code that needs the type (routes, tests) does not depend on `bootstrap/api.py`. The routes still load the adapters at runtime through `dependencies.get_services()`:
+
+| Field | Port | Built from |
+|-------|------|------------|
+| `auth` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
+| `dictionary` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
+| `article_submission` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+
+`get_nlp()` returns the `StanzaAdapter` through `@lru_cache(maxsize=1)`, so the German pipeline (~349MB) loads once per process. The API `lifespan` calls `get_nlp().preload()` at startup. `shared_job_queue()` does the same for `RedisJobQueueAdapter`, which keeps one Redis client and reconnects on its own; `dependencies.get_job_queue()` returns the same instance.
+
+#### FastAPI (`server/adapter/inbound/api/dependencies.py`)
+
+Factory functions are injected into route handlers via `Depends()`. A private `_get_db()` helper centralizes the database connection (raises 503 if unavailable).
+
+| Factory | Returns | Used by |
 |---------|---------|---------|
-| `get_article_repo()` | `ArticleRepository` | `MongoArticleRepository` |
-| `get_user_repo()` | `UserRepository` | `MongoUserRepository` |
-| `get_token_usage_repo()` | `TokenUsageRepository` | `MongoTokenUsageRepository` |
-| `get_vocab_repo()` | `VocabularyRepository` | `MongoVocabularyRepository` |
-| `get_dictionary_port()` | `DictionaryPort` | `FreeDictionaryAdapter` |
-| `get_llm_port()` | `LLMPort` | `LiteLLMAdapter` |
-| `get_job_queue()` | `JobQueuePort` | `RedisJobQueueAdapter` |
-| `get_nlp_port()` | `NLPPort` | `StanzaAdapter` (singleton via `@lru_cache`) |
+| `get_services()` | `ApiServices` (calls `bootstrap_api(_get_db())`) | `auth.py` (register, login), `dictionary.py` (search), `articles.py` (generate) |
+| `get_article_repo()` | `ArticleRepository` (`MongoArticleRepository`) | `articles.py` (list, get, content, vocabularies, delete), `usage.py` |
+| `get_user_repo()` | `UserRepository` (`MongoUserRepository`) | `security.py` (current user lookup) |
+| `get_token_usage_repo()` | `TokenUsageRepository` (`MongoTokenUsageRepository`) | `usage.py` |
+| `get_vocab_repo()` | `VocabularyRepository` (`MongoVocabularyRepository`) | `vocabulary.py`, `articles.py` (vocabularies) |
+| `get_job_queue()` | `JobQueuePort` (`RedisJobQueueAdapter`) | `jobs.py`, `stats.py`, `health.py` |
+
+`get_services()` runs `bootstrap_api()` on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
 
 Note: `get_vocab_repo()` returns `MongoVocabularyRepository`, which satisfies `VocabularyRepository` via duck typing.
 
-#### Worker (`server/worker/main.py`)
+#### Worker (`server/bootstrap/worker.py`, `server/adapter/inbound/worker/main.py`)
 
-The worker creates all adapters at startup and wires them together via `functools.partial`. The `generate` callable is a partially-applied `article_generation_service.generate_article()` with all infrastructure dependencies (`generator`, `repo`, `token_usage_repo`, `vocab`) pre-bound. The worker loop receives `JobQueuePort` for dequeue/status operations and delegates generation to this pre-bound callable. Note: `LiteLLMAdapter` is no longer instantiated in the worker -- cost calculation is handled by the CrewAI adapter, and `track_agent_usage()` no longer depends on `LLMPort`.
+`bootstrap_worker(db)` builds every adapter the worker loop needs and returns a `WorkerContainer` (`repo`, `job_queue`, `generation`):
+
+```python
+repo = MongoArticleRepository(db)
+job_queue = RedisJobQueueAdapter()
+generation = ArticleGenerationService(
+    generator=CrewAIArticleGenerator(job_queue),
+    repo=repo,
+    vocabulary=VocabularyService(MongoVocabularyRepository(db)),
+    token_usage=TokenUsageService(MongoTokenUsageRepository(db)),
+)
+return WorkerContainer(repo=repo, job_queue=job_queue, generation=generation)
+```
+
+`worker/main.py` connects to MongoDB, calls `worker = bootstrap_worker(db)`, pings `worker.job_queue` (exits if Redis is down), and passes the three to `run_worker_loop(worker.repo, worker.job_queue, worker.generation)`. `process_job()` calls `generation.generate_article(...)` for each job. Note: `LiteLLMAdapter` is not instantiated in the worker -- cost calculation is handled by the CrewAI adapter, and `TokenUsageService` does not depend on `LLMPort`.
 
 ### Port and Adapter Overview
 
@@ -571,12 +627,16 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
-- `adapter/mongodb/stats.py`: Database statistics for `/stats` endpoint
-- `adapter/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
-- `services/article_submission_service.py`: Article submission (API-side: `submit_generation()` -- duplicate check, create, enqueue)
-- `services/article_generation_service.py`: Article generation (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
-- `services/dictionary_service.py`: Dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, writing)`) with two read-only tools, `get_writing_guide` and `find_known_words`. It takes inbound ports only. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#218 agents, #181 login). Not wired into a process yet
+- `adapter/outbound/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
+- `adapter/outbound/mongodb/stats.py`: Database statistics for `/stats` endpoint
+- `adapter/outbound/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
+- `bootstrap/api.py`, `bootstrap/worker.py`: Composition roots that build the services with real adapters (see [Composition Root](#composition-root-dependency-injection))
+- `services/article_submission_service.py`: `ArticleSubmissionService` (API-side: `submit_generation()` -- duplicate check, create, enqueue)
+- `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
+- `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
+- `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
+- `services/writing_service.py`: `WritingService`. `get_writing_guide()` returns the writing rules as text; `check_article()` checks an article against the rules code can verify (bold/italics/backticks, vocabulary sections and a missing source block it; length outside ±25% of the target only warns) and returns a `CheckResult` from `domain/model/writing.py`. No LLM, no I/O. Not called yet; the agents (#171) and entries (#173) will use it
 - `services/lemma_extraction.py`: Step 1 of lookup pipeline (NLP for German, LLM for others)
 - `services/sense_selection.py`: Step 3 of lookup pipeline (LLM sense selection from dictionary entries)
 - `domain/model/job.py`: `JobContext` typed container for queue job data
@@ -591,7 +651,7 @@ The system tracks LLM API token usage and costs for all API calls, enabling cost
 
 ### Architecture
 
-#### 1. LLM Port and Adapter (`port/llm.py` + `adapter/external/litellm.py`)
+#### 1. LLM Port and Adapter (`port/outbound/llm.py` + `adapter/outbound/litellm.py`)
 Provider-agnostic LLM API calls using LiteLLM with automatic token tracking, exposed via `LLMPort` protocol.
 
 - **`LLMPort.call()`**: Makes LLM API calls and returns `(content: str, stats: LLMCallResult)`
@@ -614,7 +674,7 @@ content, stats = await llm.call(
 # stats.model = "openai/gpt-4.1-mini", stats.estimated_cost = 0.000015
 ```
 
-#### 2. MongoDB Storage (`adapter/mongodb/token_usage_repository.py`)
+#### 2. MongoDB Storage (`adapter/outbound/mongodb/token_usage_repository.py`)
 
 Token usage persistence is handled by `MongoTokenUsageRepository`, implementing the `TokenUsageRepository` protocol.
 
@@ -622,7 +682,7 @@ Token usage persistence is handled by `MongoTokenUsageRepository`, implementing 
 - **`get_user_summary(user_id, days=30)`**: Aggregated usage summary as `dict` (total_tokens, total_cost, by_operation, daily_usage). Days clamped to [1, 365].
 - **`get_by_article(article_id)`**: All token usage records for an article as `list[dict]`, sorted by created_at ascending.
 
-Token usage records are created via the `TokenUsage.from_llm_result()` domain factory method, which converts `LLMCallResult` to `TokenUsage` domain objects. The dictionary service calls this factory directly and saves via `TokenUsageRepository.save()`. The token usage service (`track_agent_usage()`) uses the same factory for article generation tracking.
+Token usage records are created via the `TokenUsage.from_llm_result()` domain factory method, which converts `LLMCallResult` to `TokenUsage` domain objects. The dictionary service calls this factory directly and saves via `TokenUsageRepository.save()`. The token usage service (`TokenUsageService.track_agent_usage()`) uses the same factory for article generation tracking.
 
 #### 3. Token Usage Collection Schema (MongoDB)
 
@@ -653,28 +713,21 @@ Token usage records are created via the `TokenUsage.from_llm_result()` domain fa
 
 ### Integration
 
-#### Dictionary API (`server/api/routes/dictionary.py`)
+#### Dictionary API (`server/adapter/inbound/api/routes/dictionary.py`)
 
-The route handler injects `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` via `Depends()` and passes them to `dictionary_service.lookup()` (a module function, not a class method). Token usage tracking is handled internally by the service:
+The route handler injects `ApiServices` via `Depends(get_services)` and calls `services.dictionary.lookup()` (`DictionaryServicePort`). The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `bootstrap_api()`, so the route passes only request data. Token usage tracking is handled internally by the service:
 
 ```python
 @router.post("/search", response_model=SearchResponse)
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryPort = Depends(get_dictionary_port),
-    llm: LLMPort = Depends(get_llm_port),
-    nlp: NLPPort = Depends(get_nlp_port),
-    token_usage_repo: TokenUsageRepo = Depends(get_token_usage_repo),
+    services: ApiServices = Depends(get_services),
 ):
-    result = await dictionary_service.lookup(
+    result = await services.dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
-        dictionary=dictionary,
-        llm=llm,
-        nlp=nlp,
-        token_usage_repo=token_usage_repo,
         user_id=current_user.id,
         article_id=request.article_id,
     )
@@ -692,9 +745,9 @@ async def search_word(
     )
 ```
 
-Note: `dictionary_service.lookup()` returns a `LookupResult` domain object (not a tuple). Token usage is tracked per LLM call internally by the service using `TokenUsage.from_llm_result()` (domain factory) and `TokenUsageRepository.save()` directly.
+Note: `DictionaryService.lookup()` returns a `LookupResult` domain object (not a tuple). Token usage is tracked per LLM call internally by the service using `TokenUsage.from_llm_result()` (domain factory) and `TokenUsageRepository.save()` directly.
 
-#### Vocabulary API (`server/api/routes/vocabulary.py`)
+#### Vocabulary API (`server/adapter/inbound/api/routes/vocabulary.py`)
 
 Vocabulary CRUD endpoints are in a separate router from dictionary search. The route uses `Vocabulary.create()` (domain factory) for construction and `vocab.check_ownership()` (domain method) for authorization, then delegates persistence to the injected `VocabularyRepository`. This follows the same pattern as other routes (`r_jobs`, `r_usage`, `r_health`) -- route to port directly, no service layer:
 
@@ -721,7 +774,7 @@ async def delete_vocabulary_word(
 ): ...
 ```
 
-#### Token Usage API Endpoints (`server/api/routes/usage.py`)
+#### Token Usage API Endpoints (`server/adapter/inbound/api/routes/usage.py`)
 
 **GET /usage/me**: Get current user's token usage summary
 ```python
@@ -809,11 +862,11 @@ sequenceDiagram
     Note over User,MongoDB: Article Generation with Token Tracking
     User->>WebUI: Generate article
     WebUI->>API: POST /articles/generate
-    API->>API: article_submission_service.submit_generation()
+    API->>API: ArticleSubmissionService.submit_generation()
     API->>MongoDB: Article.create() + repo.save()
     API->>Redis: job_queue.enqueue() (via JobQueuePort)
     Redis-->>Worker: job_queue.dequeue() -> JobContext
-    Worker->>Worker: article_generation_service.generate_article()
+    Worker->>Worker: ArticleGenerationService.generate_article()
     Worker->>CrewAI: generator.generate() (via ArticleGeneratorPort)
     CrewAI->>LLM: Multiple API calls (agents execute)
     LLM-->>CrewAI: Responses (usage tracked internally)
@@ -853,12 +906,13 @@ The Worker service processes article generation jobs from the Redis queue via he
 **Data Flow:**
 ```
 Worker main.py
-  └── run_worker_loop(repo, job_queue, generate)
+  └── worker = bootstrap_worker(db)   # WorkerContainer(repo, job_queue, generation)
+  └── run_worker_loop(worker.repo, worker.job_queue, worker.generation)
          └── job_queue.dequeue() -> JobContext
-         └── process_job(ctx, repo, job_queue, generate)
-                └── generate(article, user_id, inputs, job_id)
-                       = article_generation_service.generate_article(...)
-                            ├── 1. _get_vocabulary() via VocabularyRepository
+         └── process_job(ctx, repo, job_queue, generation)
+                └── generation.generate_article(article, user_id, inputs, job_id)
+                       = ArticleGenerationService.generate_article(...)
+                            ├── 1. vocabulary.find_known_words() via VocabularyServicePort -> VocabularyRepository
                             ├── 2. generator.generate(inputs, vocab_list, job_id, article_id)
                             │       └── CrewAIArticleGenerator
                             │             ├── JobProgressListener (job_queue.update_status)
@@ -867,17 +921,17 @@ Worker main.py
                             │                         (cost calculated via litellm.cost_per_token())
                             ├── 3. article.complete(content, source, edit_history)
                             ├── 4. repo.save(article) via ArticleRepository
-                            └── 5. track_agent_usage(repo, agent_usage, ...) via TokenUsageRepository
+                            └── 5. token_usage.track_agent_usage(agent_usage, ...) via TokenUsageServicePort -> TokenUsageRepository
                                     └── TokenUsage.from_llm_result() per agent (domain factory)
 ```
 
 ### Article Submission (API-side)
 
-The `article_submission_service.submit_generation()` function handles the API-side submission flow:
+`ArticleSubmissionService.submit_generation()` handles the API-side submission flow. The service holds `repo` and `job_queue` from `bootstrap_api()`:
 
 ```
 POST /articles/generate
-  └── article_submission_service.submit_generation(inputs, user_id, repo, job_queue, force)
+  └── services.article_submission.submit_generation(inputs, user_id, force)
          ├── _check_duplicate(repo, job_queue, inputs, force, user_id)
          │     └── raises DuplicateArticleError if duplicate found
          ├── Article.create(inputs, user_id)  # factory with generated IDs
@@ -897,8 +951,8 @@ CrewAIArticleGenerator.generate()
   └── run_crew(inputs) -> CrewResult
          └── CrewResult.get_agent_usage()  # per-agent LLMCallResult (with cost)
                 ↓                           # cost calculated via litellm.cost_per_token()
-article_generation_service.generate_article()
-  └── track_agent_usage(token_usage_repo, agent_usage, user_id, article_id, job_id)
+ArticleGenerationService.generate_article()
+  └── token_usage.track_agent_usage(agent_usage, user_id, article_id, job_id)   # TokenUsageServicePort
          └── TokenUsage.from_llm_result() per agent (domain factory)
          └── token_usage_repo.save() per agent -> MongoDB
 ```
@@ -913,17 +967,17 @@ CrewAI manages LLM calls internally through its agent.llm instances. Each agent 
 
 Agent-level token usage tracking for article generation.
 
-- **`track_agent_usage(repo, agent_usage, user_id, article_id, job_id)`**: Tracks CrewAI agent-level token usage. Accepts `list[tuple[str, LLMCallResult]]` -- each tuple contains an agent name and its usage metrics (already including cost, calculated by the CrewAI adapter). Uses `TokenUsage.from_llm_result()` domain factory to convert each entry to a `TokenUsage` entity, then saves via `TokenUsageRepository`. Non-fatal -- failures are logged as warnings.
+- **`TokenUsageService(repo).track_agent_usage(agent_usage, user_id, article_id, job_id)`**: Implements `TokenUsageServicePort`. Tracks CrewAI agent-level token usage. Accepts `list[tuple[str, LLMCallResult]]` -- each tuple contains an agent name and its usage metrics (already including cost, calculated by the CrewAI adapter). Uses `TokenUsage.from_llm_result()` domain factory to convert each entry to a `TokenUsage` entity, then saves via `TokenUsageRepository`. Non-fatal -- failures are logged as warnings.
 
 Note: The previous `track_llm_usage()` function has been removed. Its responsibility (converting `LLMCallResult` to `TokenUsage`) is now handled by the `TokenUsage.from_llm_result()` domain factory method, called directly by the dictionary service and by `track_agent_usage()`.
 
-Cost estimation for article generation is handled by the CrewAI adapter (`adapter/crew/main.py`), which calculates cost via `litellm.cost_per_token()` directly in the anti-corruption layer before returning `LLMCallResult` objects. This means `track_agent_usage()` no longer depends on `LLMPort`.
+Cost estimation for article generation is handled by the CrewAI adapter (`adapter/outbound/crew/main.py`), which calculates cost via `litellm.cost_per_token()` directly in the anti-corruption layer before returning `LLMCallResult` objects. This means `track_agent_usage()` no longer depends on `LLMPort`.
 
 ---
 
 ### CrewResult Class
 
-**File**: `server/adapter/crew/main.py`
+**File**: `server/adapter/outbound/crew/main.py`
 
 **Purpose**: Container for crew execution result with usage metrics extraction. Acts as an anti-corruption layer, converting raw CrewAI framework data to domain objects (`LLMCallResult`) including cost calculation.
 
@@ -1082,12 +1136,12 @@ repo.save(vocab)
 
 #### API Model Enhancements
 
-**Conjugations.__bool__()** (`server/api/models.py:18-20`):
+**Conjugations.__bool__()** (`server/adapter/inbound/api/models.py:18-20`):
 - Enables truthiness checking: `if conjugations:` returns False when all fields (present, past, perfect) are None
 - Simplifies validation logic by treating empty Conjugations as falsy
 - Backend can check conjugation presence without explicit null checks
 
-**VocabularyRequest.field_validator** (`server/api/models.py:106-116`):
+**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models.py:106-116`):
 - Automatic conversion from Conjugations model to dict before database storage
 - Returns None if conjugations object is empty (using `__bool__` check)
 - Handles both dict and Conjugations input types
@@ -1130,11 +1184,11 @@ CEFRLevel.next('B1')         # Returns: 'B2'
 CEFRLevel.next('C2')         # Returns: 'C2'
 ```
 
-**Usage in Worker** (`article_generation_service._get_vocabulary()`):
+**Usage in Worker** (`VocabularyService.find_known_words()`):
 When generating articles, the worker fetches user vocabulary filtered by target level:
 ```python
 levels = CEFRLevel.range(CEFRLevel.next(level))  # A1 to one level above the user's
-vocab_list = vocab.find_lemmas(
+vocab_list = self.vocab.find_lemmas(
     user_id=user_id,
     language=language,
     levels=levels,
@@ -1155,7 +1209,7 @@ vocab_list = vocab.find_lemmas(
 
 The CrewAI pipeline uses four specialized agents for article generation. Each agent is configured with a specific role, goal, and LLM model.
 
-**Agents** (`server/adapter/crew/config/agents.yaml`):
+**Agents** (`server/adapter/outbound/crew/config/agents.yaml`):
 
 | Agent | Role | Tools | LLM Model |
 |-------|------|-------|-----------|
@@ -1184,7 +1238,7 @@ graph LR
     style D fill:#e8f5e9
 ```
 
-**Tasks** (`server/adapter/crew/config/tasks.yaml`):
+**Tasks** (`server/adapter/outbound/crew/config/tasks.yaml`):
 
 #### 1. find_news_articles
 - **Agent**: `article_finder`
@@ -1226,7 +1280,7 @@ graph LR
 
 ### Pydantic Output Models
 
-**File**: `server/adapter/crew/models.py`
+**File**: `server/adapter/outbound/crew/models.py`
 
 #### ReviewedArticle
 Final output from the review task:
@@ -1252,7 +1306,7 @@ class ReplacedSentence(BaseModel):
 
 ### Worker Integration
 
-**File**: `server/worker/processor.py`
+**File**: `server/adapter/inbound/worker/processor.py`
 
 The worker processes the CrewAI result and extracts the reviewed article. It uses the injected `ArticleRepository` (via `ctx.repo`) instead of calling `utils.mongodb` directly:
 
@@ -1295,62 +1349,59 @@ opad/
 │   │       ├── user.py          # User
 │   │       ├── vocabulary.py    # Vocabulary, GrammaticalInfo, VocabularyCount, LookupResult, SenseResult
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
+│   │       ├── writing.py       # CheckResult (result of WritingServicePort.check_article)
 │   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError
 │   │
 │   ├── port/             # Port layer (hexagonal architecture)
-│   │   ├── article_repository.py       # ArticleRepository Protocol
-│   │   ├── user_repository.py          # UserRepository Protocol
-│   │   ├── vocabulary_repository.py    # VocabularyRepository Protocol (CRUD + aggregate queries)
-│   │   ├── token_usage_repository.py   # TokenUsageRepository Protocol
-│   │   ├── dictionary.py               # DictionaryPort Protocol (fetch + sense parsing + grammar extraction)
-│   │   ├── llm.py                      # LLMPort Protocol (LLM calls)
-│   │   └── nlp.py                      # NLPPort Protocol (NLP extraction)
+│   │   ├── inbound/                    # Service ports (ABC), implemented by services/
+│   │   │   ├── article_generation.py   # ArticleGenerationServicePort
+│   │   │   ├── article_submission.py   # ArticleSubmissionServicePort
+│   │   │   ├── auth.py                 # AuthServicePort
+│   │   │   ├── dictionary.py           # DictionaryServicePort
+│   │   │   ├── news_search.py          # NewsSearchServicePort
+│   │   │   ├── token_usage.py          # TokenUsageServicePort
+│   │   │   ├── vocabulary.py           # VocabularyServicePort
+│   │   │   └── writing.py              # WritingServicePort
+│   │   └── outbound/
+│   │       ├── repository/
+│   │       │   ├── article.py          # ArticleRepository Protocol
+│   │       │   ├── user.py             # UserRepository Protocol
+│   │       │   ├── vocabulary.py       # VocabularyRepository Protocol (CRUD + aggregate queries)
+│   │       │   └── token_usage.py      # TokenUsageRepository Protocol
+│   │       ├── dictionary.py           # DictionaryPort Protocol (fetch + sense parsing + grammar extraction)
+│   │       ├── llm.py                  # LLMPort Protocol (LLM calls)
+│   │       ├── nlp.py                  # NLPPort Protocol (NLP extraction)
+│   │       ├── news_source.py          # NewsSource Protocol (news search + article fetch)
+│   │       ├── job_queue.py            # JobQueuePort Protocol
+│   │       └── article_generator.py    # ArticleGeneratorPort Protocol
+│   │
+│   ├── bootstrap/        # Composition roots (build services with the real adapters)
+│   │   ├── api.py        # get_nlp() / shared_job_queue() (one per process), bootstrap_api(db) -> ApiServices
+│   │   └── worker.py     # bootstrap_worker(db) -> WorkerContainer(repo, job_queue, generation)
 │   │
 │   ├── adapter/          # Adapter layer (hexagonal architecture)
-│   │   ├── mongodb/
-│   │   │   ├── connection.py              # MongoDB client (get_mongodb_client)
-│   │   │   ├── article_repository.py      # MongoArticleRepository
-│   │   │   ├── user_repository.py         # MongoUserRepository
-│   │   │   ├── vocabulary_repository.py   # MongoVocabularyRepository (satisfies VocabularyRepository)
-│   │   │   ├── token_usage_repository.py  # MongoTokenUsageRepository
-│   │   │   ├── indexes.py                 # Shared index management (ensure_all_indexes)
-│   │   │   └── stats.py                   # Database statistics (get_database_stats)
-│   │   ├── external/
-│   │   │   ├── free_dictionary.py         # FreeDictionaryAdapter (DictionaryPort)
-│   │   │   └── litellm.py                # LiteLLMAdapter (LLMPort)
-│   │   ├── nlp/
-│   │   │   └── stanza.py                 # StanzaAdapter (NLPPort)
-│   │   └── fake/
-│   │       ├── article_repository.py      # FakeArticleRepository (testing)
-│   │       ├── user_repository.py         # FakeUserRepository (testing)
-│   │       ├── vocabulary_repository.py   # FakeVocabularyRepository (testing, satisfies both ports)
-│   │       ├── token_usage_repository.py  # FakeTokenUsageRepository (testing)
-│   │       ├── dictionary.py              # FakeDictionaryAdapter (testing)
-│   │       ├── llm.py                     # FakeLLMAdapter (testing)
-│   │       └── nlp.py                     # FakeNLPAdapter (testing)
-│   │
-│   ├── api/              # API 서비스 (FastAPI)
-│   │   ├── __init__.py
-│   │   ├── main.py       # FastAPI 앱 진입점 (lifespan pattern)
-│   │   ├── dependencies.py  # Composition root (all repository + port factories)
-│   │   ├── models.py     # Pydantic 모델 (Article, Job)
-│   │   ├── routes/       # API 엔드포인트
-│   │   │   ├── articles.py
-│   │   │   ├── jobs.py
-│   │   │   ├── health.py
-│   │   │   ├── stats.py
-│   │   │   ├── auth.py        # Authentication (register, login, me)
-│   │   │   ├── usage.py       # Token usage endpoints
-│   │   │   ├── dictionary.py  # Dictionary search (POST /dictionary/search)
-│   │   │   └── vocabulary.py  # Vocabulary CRUD (POST/GET/DELETE /dictionary/vocabularies)
-│   │   └── job_queue.py  # Redis 큐 관리
-│   │
-│   ├── worker/           # Worker 서비스 (Python)
-│   │   ├── __init__.py
-│   │   ├── main.py       # Worker 진입점 (composition root)
-│   │   ├── processor.py  # Job 처리 로직
-│   │   ├── context.py    # JobContext helper
-│   │   └── tests/        # Worker tests
+│   │   ├── inbound/
+│   │   │   ├── api/                    # API 서비스 (FastAPI)
+│   │   │   │   ├── main.py             # FastAPI 앱 진입점 (lifespan pattern)
+│   │   │   │   ├── dependencies.py     # Depends() factories (get_services + repository/job queue getters)
+│   │   │   │   ├── api_services.py     # ApiServices (services the routes call, typed by inbound port)
+│   │   │   │   ├── models.py           # Pydantic 모델 (Article, Job)
+│   │   │   │   ├── security.py         # JWT auth dependencies
+│   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary
+│   │   │   ├── worker/                 # Worker 서비스 (Python)
+│   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
+│   │   │   │   └── processor.py        # Job 처리 로직
+│   │   │   └── mcp/                    # MCP 서버 (fastmcp)
+│   │   │       └── server.py           # create_server(vocabulary, writing): get_writing_guide, find_known_words
+│   │   └── outbound/
+│   │       ├── mongodb/                # connection, Mongo*Repository, indexes, stats
+│   │       ├── redis_job_queue.py      # RedisJobQueueAdapter (JobQueuePort)
+│   │       ├── serper_news.py          # SerperNewsSource (NewsSource)
+│   │       ├── free_dictionary.py      # FreeDictionaryAdapter (DictionaryPort)
+│   │       ├── litellm.py              # LiteLLMAdapter (LLMPort)
+│   │       ├── stanza.py               # StanzaAdapter (NLPPort)
+│   │       ├── crew/                   # CrewAI (ArticleGeneratorPort, config/agents.yaml, config/tasks.yaml)
+│   │       └── fake/                   # Fake adapters for tests
 │   │
 │   ├── web/              # Web 서비스 (Next.js)
 │   │   ├── app/          # Next.js App Router
@@ -1408,44 +1459,46 @@ opad/
 | 폴더 | 역할 | 런타임 | 포트 |
 |------|------|--------|------|
 | `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
-| `server/port/` | Port definitions (ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort) | - | - |
+| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, TokenUsageServicePort, VocabularyServicePort, WritingServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
+| `server/bootstrap/` | Composition roots: `api.py` (`bootstrap_api`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
-| `server/services/` | Business logic (article_submission_service, article_generation_service, dictionary_service) | - | - |
-| `server/api/` | CRUD + Job enqueue + Dictionary API | Python (FastAPI) | 8001 (default) |
-| `server/worker/` | Job dequeue + Article generation orchestration | Python | - |
+| `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |
+| `server/adapter/inbound/api/` | CRUD + Job enqueue + Dictionary API | Python (FastAPI) | 8001 (default) |
+| `server/adapter/inbound/worker/` | Job dequeue + Article generation orchestration | Python | - |
 | `server/web/` | UI | Node.js (Next.js) | 3000 |
 | `server/utils/` | 공통 유틸 (logging) | - | - |
 
 ### Worker 모듈 구성
 | 파일 | 역할 | 의존성 |
 |------|------|--------|
-| `worker/main.py` | Worker 진입점 + composition root (adapters + partial generate) | `processor.py`, `adapter/mongodb/`, `adapter/queue/`, `adapter/crew/`, `services/article_generation_service` |
-| `worker/processor.py` | Job 처리 로직 (process_job, run_worker_loop) | `port/article_repository.py`, `port/job_queue.py` |
+| `adapter/inbound/worker/main.py` | Worker 진입점. MongoDB 연결 후 `bootstrap_worker()`로 저장소·큐·서비스를 받고, Redis ping이 되면 `run_worker_loop()`에 넘김 | `processor.py`, `adapter/outbound/mongodb/connection.py`, `bootstrap/worker.py` |
+| `bootstrap/worker.py` | Worker composition root. 글 저장소, 큐, `ArticleGenerationService`를 실제 어댑터로 조립해 `WorkerContainer`로 돌려줌 | `adapter/outbound/crew/`, `adapter/outbound/mongodb/`, `adapter/outbound/redis_job_queue.py`, `services/article_generation_service`, `services/vocabulary_service`, `services/token_usage_service` |
+| `adapter/inbound/worker/processor.py` | Job 처리 로직 (process_job, run_worker_loop). `ArticleGenerationServicePort.generate_article()` 호출 | `port/inbound/article_generation.py`, `port/outbound/repository/article.py`, `port/outbound/job_queue.py` |
 
 ### CrewAI Adapter 모듈 구성
 | 파일 | 역할 | 출력 모델 |
 |------|------|----------|
-| `adapter/crew/crew.py` | ReadingMaterialCreator 클래스 (agents + tasks 정의) | - |
-| `adapter/crew/main.py` | `run()` 함수 - CrewAI 실행 엔트리포인트 | `CrewResult` |
-| `adapter/crew/article_generator.py` | `CrewAIArticleGenerator` - ArticleGeneratorPort 구현 | `GenerationResult` |
-| `adapter/crew/models.py` | Pydantic 출력 모델 + domain 변환 메서드 | `NewsArticle`, `SelectedArticle`, `ReviewedArticle` |
-| `adapter/crew/progress_listener.py` | `JobProgressListener` (CrewAI event listener, via JobQueuePort) | - |
-| `adapter/crew/guardrails.py` | JSON 출력 복구 guardrail | - |
-| `adapter/crew/config/agents.yaml` | 에이전트 설정 (role, goal, backstory, llm) | - |
-| `adapter/crew/config/tasks.yaml` | 태스크 설정 (description, expected_output, context) | - |
+| `adapter/outbound/crew/crew.py` | ReadingMaterialCreator 클래스 (agents + tasks 정의) | - |
+| `adapter/outbound/crew/main.py` | `run()` 함수 - CrewAI 실행 엔트리포인트 | `CrewResult` |
+| `adapter/outbound/crew/article_generator.py` | `CrewAIArticleGenerator` - ArticleGeneratorPort 구현 | `GenerationResult` |
+| `adapter/outbound/crew/models.py` | Pydantic 출력 모델 + domain 변환 메서드 | `NewsArticle`, `SelectedArticle`, `ReviewedArticle` |
+| `adapter/outbound/crew/progress_listener.py` | `JobProgressListener` (CrewAI event listener, via JobQueuePort) | - |
+| `adapter/outbound/crew/guardrails.py` | JSON 출력 복구 guardrail | - |
+| `adapter/outbound/crew/config/agents.yaml` | 에이전트 설정 (role, goal, backstory, llm) | - |
+| `adapter/outbound/crew/config/tasks.yaml` | 태스크 설정 (description, expected_output, context) | - |
 
 ---
 
 ## 🔑 공통 유틸리티 모듈
 
-### LLM 호출 (`adapter/external/litellm.py` + `port/llm.py`)
+### LLM 호출 (`adapter/outbound/litellm.py` + `port/outbound/llm.py`)
 
 LLM 호출은 `LLMPort` 포트와 `LiteLLMAdapter` 어댑터로 추상화. 이전의 `utils/llm.py`는 삭제되었으며, 모든 LLM 관련 로직이 헥사고날 아키텍처로 이동.
 
 - **`LLMPort.call()`**: Provider-agnostic LLM API 호출. 반환값: `(content: str, stats: LLMCallResult)`
 - **`LLMPort.estimate_cost()`**: 모델별 비용 추정 (LiteLLM 가격 데이터 사용). Dictionary 서비스에서 사용. Article generation 비용은 CrewAI 어댑터에서 `litellm.cost_per_token()`로 직접 계산.
 - **`LLMCallResult`** (`domain/model/token_usage.py`): Frozen value object. 필드: `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `estimated_cost`, `provider`
-- **Port-level exceptions** (`port/llm.py`): `LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError` -- LiteLLM 예외를 포트 레벨로 변환
+- **Port-level exceptions** (`port/outbound/llm.py`): `LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError` -- LiteLLM 예외를 포트 레벨로 변환
 
 **지원 프로바이더** (LiteLLM):
 - OpenAI: `"openai/gpt-4.1-mini"`, `"openai/gpt-4.1"`
@@ -1454,9 +1507,9 @@ LLM 호출은 `LLMPort` 포트와 `LiteLLMAdapter` 어댑터로 추상화. 이�
 
 ### 토큰 사용량 추적 (`services/token_usage_service.py`)
 
-LLM 호출 후 토큰 사용량을 `TokenUsage` 도메인 객체로 변환하여 저장하는 서비스 모듈.
+LLM 호출 후 토큰 사용량을 `TokenUsage` 도메인 객체로 변환하여 저장하는 서비스. `TokenUsageService(repo)`가 `TokenUsageServicePort`를 구현한다.
 
-- **`track_agent_usage()`**: CrewAI 에이전트별 사용량 추적. `list[tuple[str, LLMCallResult]]`을 받아 `TokenUsage.from_llm_result()` 도메인 팩토리로 변환 후 `TokenUsageRepository.save()` 호출. `LLMPort` 의존성 없음 -- 비용은 CrewAI 어댑터에서 `litellm.cost_per_token()`로 이미 계산됨.
+- **`track_agent_usage(agent_usage, user_id, article_id, job_id)`**: CrewAI 에이전트별 사용량 추적. `list[tuple[str, LLMCallResult]]`을 받아 `TokenUsage.from_llm_result()` 도메인 팩토리로 변환 후 `TokenUsageRepository.save()` 호출. `LLMPort` 의존성 없음 -- 비용은 CrewAI 어댑터에서 `litellm.cost_per_token()`로 이미 계산됨.
 - **`track_llm_usage()`**: 삭제됨. 역할이 `TokenUsage.from_llm_result()` 도메인 팩토리 메서드로 이동.
 
 ### Dictionary Lookup Pipeline Modules
@@ -1519,7 +1572,7 @@ Frozen dataclass (immutable via `@dataclass(frozen=True)`) encapsulating languag
 - **`LANGUAGES`**: Registry dict keyed by language name for lookup.
 - **`get_language(name)`**: Returns a `Language` instance by full name (e.g., `"German"`), or `None` for unsupported languages.
 
-**Note**: `PHONETICS_SUPPORTED` has been internalized as `_PHONETICS_SUPPORTED` in `adapter/external/free_dictionary.py` since it is API-specific (only the Free Dictionary adapter uses it). Gender extraction functions also remain in the adapter.
+**Note**: `PHONETICS_SUPPORTED` has been internalized as `_PHONETICS_SUPPORTED` in `adapter/outbound/free_dictionary.py` since it is API-specific (only the Free Dictionary adapter uses it). Gender extraction functions also remain in the adapter.
 
 ---
 
@@ -1573,7 +1626,7 @@ graph TB
 ```mermaid
 sequenceDiagram
     participant Client
-    participant Service as dictionary_service<br/>(module functions)
+    participant Service as DictionaryService<br/>(lookup)
     participant Stanza as Stanza NLP<br/>(German only)
     participant LLM as LLM<br/>(gpt-4.1-mini)
     participant FreeDict as Free Dictionary API
@@ -1621,14 +1674,14 @@ sequenceDiagram
 | **Lemma Extraction** | `services/lemma_extraction.py` | Step 1: Extract lemma + related_words + CEFR level. German uses `NLPPort` (Stanza, ~51ms), others use LLM reduced prompt (~800ms). Accepts `LLMPort` and `NLPPort`. | `LemmaResult{"lemma", "related_words", "level"}` + `LLMCallResult` |
 | **Dictionary Fetch** | `services/dictionary_service.py` | Step 2: Fetch dictionary entries via `DictionaryPort.fetch(lemma, language)`. Returns `None` on 404/timeout, triggering full LLM fallback. | `list[dict] | None` |
 | **Sense Selection** | `services/sense_selection.py` | Step 3: Select best entry/sense/subsense from dictionary entries via LLM (X.Y.Z format, max_tokens=10). Uses `DictionaryPort.build_sense_listing()` and `DictionaryPort.get_sense()`. | `(SenseResult, label, LLMCallResult)` |
-| **Dictionary Port** | `port/dictionary.py` | Protocol: `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` -- encapsulates entry-structure knowledge | Raw entry dicts / `SenseResult` / `GrammaticalInfo` |
-| **LLM Port** | `port/llm.py` | Protocol defining `call(messages, model, timeout) -> (str, LLMCallResult)` for LLM API calls. Also defines port-level exceptions. | `(content, LLMCallResult)` |
-| **NLP Port** | `port/nlp.py` | Protocol defining `extract(word, sentence) -> dict | None` for NLP analysis | Dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts` |
-| **Free Dictionary Adapter** | `adapter/external/free_dictionary.py` | Implements all `DictionaryPort` methods; HTTP calls to Free Dictionary API with retry logic. `extract_grammar()` extracts POS, phonetics, forms, gender. | `list[dict]`, `SenseResult`, `GrammaticalInfo` |
-| **LiteLLM Adapter** | `adapter/external/litellm.py` | Implements `LLMPort`; provider-agnostic LLM calls via LiteLLM with exception mapping | `(str, LLMCallResult)` |
-| **Stanza Adapter** | `adapter/nlp/stanza.py` | Implements `NLPPort`; German dependency parsing via Stanza | Dict with linguistic primitives |
+| **Dictionary Port** | `port/outbound/dictionary.py` | Protocol: `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` -- encapsulates entry-structure knowledge | Raw entry dicts / `SenseResult` / `GrammaticalInfo` |
+| **LLM Port** | `port/outbound/llm.py` | Protocol defining `call(messages, model, timeout) -> (str, LLMCallResult)` for LLM API calls. Also defines port-level exceptions. | `(content, LLMCallResult)` |
+| **NLP Port** | `port/outbound/nlp.py` | Protocol defining `extract(word, sentence) -> dict | None` for NLP analysis | Dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts` |
+| **Free Dictionary Adapter** | `adapter/outbound/free_dictionary.py` | Implements all `DictionaryPort` methods; HTTP calls to Free Dictionary API with retry logic. `extract_grammar()` extracts POS, phonetics, forms, gender. | `list[dict]`, `SenseResult`, `GrammaticalInfo` |
+| **LiteLLM Adapter** | `adapter/outbound/litellm.py` | Implements `LLMPort`; provider-agnostic LLM calls via LiteLLM with exception mapping | `(str, LLMCallResult)` |
+| **Stanza Adapter** | `adapter/outbound/stanza.py` | Implements `NLPPort`; German dependency parsing via Stanza | Dict with linguistic primitives |
 | **Language VO** | `domain/model/language.py` | Frozen dataclass: `name`, `code`, `gender_articles`, `reflexive_prefixes/suffixes`, `strip_reflexive()`. Pre-defined instances (`GERMAN`, `ENGLISH`, etc.) + `LANGUAGES` registry + `get_language()` | `Language` value object |
-| **Dictionary Service** | `services/dictionary_service.py` | Orchestrator (module functions): `lookup()` wires Step 1 -> Step 2 -> Step 3, handles fallback. Full LLM fallback prompt (`_build_full_prompt()`) also lives here. | `LookupResult` |
+| **Dictionary Service** | `services/dictionary_service.py` | Orchestrator: `DictionaryService.lookup()` (implements `DictionaryServicePort`) wires Step 1 -> Step 2 -> Step 3, handles fallback. Full LLM fallback prompt (`_build_full_prompt()`) also lives here. | `LookupResult` |
 
 #### Components
 
@@ -1639,7 +1692,7 @@ sequenceDiagram
 | **LLM (Reduced Prompt)** | Context-aware lemma extraction for non-German languages (max_tokens=200) | `lemma`, `related_words`, `level` |
 | **Free Dictionary API (via DictionaryPort)** | Returns all dictionary entries with senses and subsenses | `all_entries` (containing `pos`, `senses`, `phonetics`, `forms` per entry) |
 | **LLM (Sense Selection)** | Selects best entry+sense+subsense using X.Y.Z format based on sentence context (max_tokens=10) | `definition`, `examples` (from selected sense/subsense) |
-| **Grammar Extraction (via DictionaryPort)** | Extracts POS, phonetics, forms, gender from the selected entry (not always entries[0]). Logic in `adapter/external/free_dictionary.py`. Language metadata from `domain/model/language.py` (`Language` VO). | `GrammaticalInfo` (pos, phonetics, conjugations, gender) |
+| **Grammar Extraction (via DictionaryPort)** | Extracts POS, phonetics, forms, gender from the selected entry (not always entries[0]). Logic in `adapter/outbound/free_dictionary.py`. Language metadata from `domain/model/language.py` (`Language` VO). | `GrammaticalInfo` (pos, phonetics, conjugations, gender) |
 | **Result Building** | Combines lemma data, grammar, and sense into `LookupResult` domain object | All fields |
 | **Full LLM Fallback** | Complete definition when hybrid fails (max_tokens=2000) | All fields except `phonetics` and `examples` |
 
@@ -1720,7 +1773,7 @@ SearchResponse --> VocabularyRequest --> MongoDB
 - Reason: Free Dictionary API provides most accurate IPA for English
 - Other languages: `phonetics` field is set to `null`
 
-**Implementation** (`server/api/routes/dictionary.py:335-337`):
+**Implementation** (`server/adapter/inbound/api/routes/dictionary.py:335-337`):
 ```python
 # Only include phonetics for English
 if request.language != "English":
@@ -1808,7 +1861,7 @@ Token usage is tracked for all dictionary searches:
 - **보안**: Regex injection 방지를 위한 `re.escape()` 적용
 
 **흐름**: 위 [Hybrid Dictionary Lookup Architecture](#hybrid-dictionary-lookup-architecture) 섹션의 Data Flow 참조.
-Frontend -> Next.js API(`/api/dictionary/search`) -> FastAPI(`/dictionary/search`) -> `dictionary_service.lookup()` (orchestrator, module function) -> Step 1 (`lemma_extraction` via `LLMPort` + `NLPPort`) -> Step 2 (`DictionaryPort.fetch()`) -> Step 3 (`sense_selection` via `LLMPort` + `DictionaryPort`) 순으로 처리됨.
+Frontend -> Next.js API(`/api/dictionary/search`) -> FastAPI(`/dictionary/search`) -> `DictionaryService.lookup()` (orchestrator, `DictionaryServicePort` 구현) -> Step 1 (`lemma_extraction` via `LLMPort` + `NLPPort`) -> Step 2 (`DictionaryPort.fetch()`) -> Step 3 (`sense_selection` via `LLMPort` + `DictionaryPort`) 순으로 처리됨.
 
 ---
 

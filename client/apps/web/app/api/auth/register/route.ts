@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     if (!email || !password || !name) {
       return NextResponse.json(
         { detail: 'Email, password, and name are required' },
-        { status: 400 }
+        { status: 400 },
       )
     }
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     console.error('Registration error:', error)
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal server error' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

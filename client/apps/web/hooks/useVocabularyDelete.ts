@@ -31,7 +31,7 @@ export function useVocabularyDelete() {
    */
   const deleteVocabulary = async (vocabId: string): Promise<void> => {
     const response = await fetchWithAuth(`/api/dictionary/vocabularies/${vocabId}`, {
-      method: 'DELETE'
+      method: 'DELETE',
     })
 
     if (!response.ok) {

@@ -1,0 +1,5 @@
+# Every change needs a review from the code owner before it can be merged into dev or main
+# (ruleset "approval": require review from Code Owners). A pull request opened by the owner
+# already meets this. GitHub reads this file from the base branch, so editing it in a pull
+# request does not change who must approve that pull request.
+* @seung-gu

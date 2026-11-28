@@ -163,7 +163,7 @@ graph TD
 This diagram shows the complete flow when a duplicate is detected, including browser interaction and retry logic.
 
 **Files:**
-- FastAPI: `server/api/routes/articles.py:189` - Raises `HTTPException(status_code=409)`
+- FastAPI: `server/adapter/inbound/api/routes/articles.py:189` - Raises `HTTPException(status_code=409)`
 - Next.js API Route: `client/apps/web/app/api/generate/route.ts:58-78` - Handles 409 and returns `NextResponse.json({ status: 409 })`
 - Browser: `client/apps/web/app/page.tsx:235-273` - Fetches and handles 409 response
 
@@ -203,7 +203,7 @@ This diagram shows how Next.js API Route communicates with FastAPI backend over 
 
 **Files:**
 - Next.js API Route: `client/apps/web/app/api/generate/route.ts:32-44` - Calls FastAPI with fetch
-- FastAPI: `server/api/routes/articles.py` - Receives HTTP request and responds
+- FastAPI: `server/adapter/inbound/api/routes/articles.py` - Receives HTTP request and responds
 
 ```
 Next.js API Route (route.ts)
@@ -247,7 +247,7 @@ generateResponse.status === 409  ← Response handling!
 
 #### Articles
 
-> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`), injected via `Depends()` from `api/dependencies.py`. Article generation is delegated to `article_submission_service.submit_generation()` which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
+> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes `ApiServices` (`get_services`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation) receive `ApiServices` via `Depends(get_services)` and call the service through its inbound port. Article generation is delegated to `services.article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
 
 - **GET** `/articles` - List articles with filters (status, language, level) and pagination
 - **POST** `/articles/generate` - Create article and start generation (unified endpoint)
@@ -287,7 +287,7 @@ generateResponse.status === 409  ← Response handling!
 - **GET** `/dictionary/vocabularies` - Get aggregated vocabulary list (grouped by lemma with counts)
 - **DELETE** `/dictionary/vocabularies/{vocabulary_id}` - Delete vocabulary word
 
-Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix but are implemented in separate routers (`api/routes/dictionary.py` and `api/routes/vocabulary.py`) with different tags (`dictionary` and `vocabulary`).
+Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix but are implemented in separate routers (`adapter/inbound/api/routes/dictionary.py` and `adapter/inbound/api/routes/vocabulary.py`) with different tags (`dictionary` and `vocabulary`).
 
 #### Authentication
 
@@ -308,7 +308,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 #### POST /articles/generate
 
-**Description**: Create article and start generation (unified endpoint). Delegates to `article_submission_service.submit_generation()` which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
+**Description**: Create article and start generation (unified endpoint). Delegates to `services.article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
 
 **Auth**: Required (JWT)
 
@@ -616,7 +616,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 }
 ```
 
-**Implementation note**: Statistics are gathered from `adapter/mongodb/stats.py` (`get_database_stats()` and `get_vocabulary_stats()`) and `JobQueuePort.get_stats()` (via `RedisJobQueueAdapter`).
+**Implementation note**: Statistics are gathered from `adapter/outbound/mongodb/stats.py` (`get_database_stats()` and `get_vocabulary_stats()`) and `JobQueuePort.get_stats()` (via `RedisJobQueueAdapter`).
 
 ---
 
@@ -924,7 +924,7 @@ The article detail page displays token usage with smart aggregation:
 
 #### TokenUsageRepository.save()
 
-**Module**: `adapter/mongodb/token_usage_repository.py` (implements `port/token_usage_repository.py`)
+**Module**: `adapter/outbound/mongodb/token_usage_repository.py` (implements `port/outbound/repository/token_usage.py`)
 
 **Description**: Save token usage record to MongoDB for cost tracking and analytics.
 
@@ -957,8 +957,8 @@ def save(
 
 **Example** (via FastAPI dependency injection):
 ```python
-from api.dependencies import get_token_usage_repo
-from port.token_usage_repository import TokenUsageRepository
+from adapter.inbound.api.dependencies import get_token_usage_repo
+from port.outbound.repository.token_usage import TokenUsageRepository
 
 token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo)
 
@@ -977,7 +977,7 @@ usage_id = token_usage_repo.save(
 
 #### TokenUsageRepository.get_user_summary()
 
-**Module**: `adapter/mongodb/token_usage_repository.py` (implements `port/token_usage_repository.py`)
+**Module**: `adapter/outbound/mongodb/token_usage_repository.py` (implements `port/outbound/repository/token_usage.py`)
 
 **Description**: Get token usage summary for a user within a specified time window.
 
@@ -1002,8 +1002,8 @@ class TokenUsageSummary:
 
 **Example** (via FastAPI dependency injection):
 ```python
-from api.dependencies import get_token_usage_repo
-from port.token_usage_repository import TokenUsageRepository
+from adapter.inbound.api.dependencies import get_token_usage_repo
+from port.outbound.repository.token_usage import TokenUsageRepository
 
 repo: TokenUsageRepository = Depends(get_token_usage_repo)
 
@@ -1019,7 +1019,7 @@ for op, stats in summary.by_operation.items():
 
 #### TokenUsageRepository.get_by_article()
 
-**Module**: `adapter/mongodb/token_usage_repository.py` (implements `port/token_usage_repository.py`)
+**Module**: `adapter/outbound/mongodb/token_usage_repository.py` (implements `port/outbound/repository/token_usage.py`)
 
 **Description**: Get all token usage records for a specific article.
 
@@ -1054,8 +1054,8 @@ class TokenUsage:
 
 **Example** (via FastAPI dependency injection):
 ```python
-from api.dependencies import get_token_usage_repo
-from port.token_usage_repository import TokenUsageRepository
+from adapter.inbound.api.dependencies import get_token_usage_repo
+from port.outbound.repository.token_usage import TokenUsageRepository
 
 repo: TokenUsageRepository = Depends(get_token_usage_repo)
 
@@ -1194,7 +1194,7 @@ indexes = [
 
 #### Index Conflict Resolution
 
-**Module**: `adapter/mongodb/indexes.py`
+**Module**: `adapter/outbound/mongodb/indexes.py`
 
 스키마 변경 시 인덱스 충돌을 자동으로 해결하는 헬퍼 함수들. 앱 시작 시 `ensure_all_indexes(db)`가 호출되어 모든 컬렉션의 인덱스를 검증/생성합니다:
 
@@ -1428,32 +1428,22 @@ print(f"Response: {content}")
 
 **Integration Example** (Dictionary API):
 ```python
-from services import dictionary_service
-from api.dependencies import get_dictionary_port, get_llm_port, get_nlp_port, get_token_usage_repo
-from port.dictionary import DictionaryPort
-from port.llm import LLMPort
-from port.nlp import NLPPort
-from port.token_usage_repository import TokenUsageRepository
+from adapter.inbound.api.dependencies import get_services
+from adapter.inbound.api.api_services import ApiServices
 
-@router.post("/dictionary/search")
+@router.post("/search")
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryPort = Depends(get_dictionary_port),
-    llm: LLMPort = Depends(get_llm_port),
-    nlp: NLPPort = Depends(get_nlp_port),
-    token_usage_repo: TokenUsageRepo = Depends(get_token_usage_repo),
+    services: ApiServices = Depends(get_services),
 ):
-    # Perform hybrid lookup via module function (ports injected as parameters)
+    # DictionaryService already holds DictionaryPort, LLMPort, NLPPort and
+    # TokenUsageRepository (built in bootstrap/api.py), so only request data is passed.
     # Token usage is tracked per LLM call internally by the service
-    result = await dictionary_service.lookup(
+    result = await services.dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
-        dictionary=dictionary,
-        llm=llm,
-        nlp=nlp,
-        token_usage_repo=token_usage_repo,
         user_id=current_user.id,
         article_id=request.article_id,
     )
@@ -1478,7 +1468,7 @@ async def search_word(
 
 **Module**: `utils/llm.py`
 
-**Description**: Combine multiple `TokenUsageStats` instances into a single aggregated result. Co-located with the `TokenUsageStats` dataclass for cohesion. Used by `dictionary_service.lookup()` to merge token usage from multi-step LLM pipelines (e.g., lemma extraction + sense selection).
+**Description**: Combine multiple `TokenUsageStats` instances into a single aggregated result. Co-located with the `TokenUsageStats` dataclass for cohesion. Used by `DictionaryService.lookup()` to merge token usage from multi-step LLM pipelines (e.g., lemma extraction + sense selection).
 
 **Signature**:
 ```python
@@ -1608,63 +1598,76 @@ The worker uses hexagonal architecture with ports for all infrastructure access:
 - `JobQueuePort` (`RedisJobQueueAdapter`): Job dequeue and status updates
 - `ArticleGeneratorPort` (`CrewAIArticleGenerator`): Article generation via CrewAI
 - `ArticleRepository` (`MongoArticleRepository`): Article persistence
-- `TokenUsageRepository` (`MongoTokenUsageRepository`): Token usage tracking
-- `VocabularyRepository` (`MongoVocabularyRepository`): Vocabulary-aware generation
+- `TokenUsageRepository` (`MongoTokenUsageRepository`): Token usage tracking (through `TokenUsageService`)
+- `VocabularyRepository` (`MongoVocabularyRepository`): Vocabulary-aware generation (through `VocabularyService`)
 
-**Worker Composition** (`worker/main.py`):
+**Worker Composition** (`adapter/inbound/worker/main.py` + `bootstrap/worker.py`):
 ```python
-job_queue = RedisJobQueueAdapter()
-generator = CrewAIArticleGenerator(job_queue)
-generate = partial(
-    generate_article,
-    generator=generator,
-    repo=repo,
-    token_usage_repo=token_usage_repo,
-    vocab=vocab_repo,
-)
-run_worker_loop(repo, job_queue, generate)
+# adapter/inbound/worker/main.py
+worker = bootstrap_worker(db)  # WorkerContainer(repo, job_queue, generation)
+if not worker.job_queue.ping():
+    sys.exit(1)
+run_worker_loop(worker.repo, worker.job_queue, worker.generation)
+
+# bootstrap/worker.py
+def bootstrap_worker(db) -> WorkerContainer:
+    repo = MongoArticleRepository(db)
+    job_queue = RedisJobQueueAdapter()
+    generation = ArticleGenerationService(
+        generator=CrewAIArticleGenerator(job_queue),
+        repo=repo,
+        vocabulary=VocabularyService(MongoVocabularyRepository(db)),
+        token_usage=TokenUsageService(MongoTokenUsageRepository(db)),
+    )
+    return WorkerContainer(repo=repo, job_queue=job_queue, generation=generation)
 ```
 
-Note: `LiteLLMAdapter` is no longer instantiated in the worker. Cost calculation is handled by the CrewAI adapter via `litellm.cost_per_token()`, and `track_agent_usage()` no longer depends on `LLMPort`.
+Note: `LiteLLMAdapter` is not instantiated in the worker. Cost calculation is handled by the CrewAI adapter via `litellm.cost_per_token()`, and `TokenUsageService` does not depend on `LLMPort`.
 
 ### ArticleSubmissionService (API-side)
 
 **Module**: `server/services/article_submission_service.py`
 
-**`submit_generation()`**:
+**`ArticleSubmissionService.submit_generation()`** (implements `ArticleSubmissionServicePort`):
 ```python
-def submit_generation(inputs, user_id, repo, job_queue, force=False) -> Article:
-    """Submit article generation request.
-    Raises DuplicateArticleError, EnqueueError, or DomainError on failure."""
-    _check_duplicate(repo, job_queue, inputs, force, user_id)
-    article = Article.create(inputs, user_id)
-    repo.save(article)
-    _enqueue_job(job_queue, repo, article)
-    return article
+class ArticleSubmissionService(ArticleSubmissionServicePort):
+    def __init__(self, repo: ArticleRepository, job_queue: JobQueuePort): ...
+
+    def submit_generation(self, inputs, user_id, force=False) -> Article:
+        """Submit article generation request.
+        Raises DuplicateArticleError, EnqueueError, or DomainError on failure."""
+        _check_duplicate(self.repo, self.job_queue, inputs, force, user_id)
+        article = Article.create(inputs, user_id)
+        self.repo.save(article)
+        _enqueue_job(self.job_queue, self.repo, article)
+        return article
 ```
 
 ### ArticleGenerationService (Worker-side)
 
 **Module**: `server/services/article_generation_service.py`
 
-**`generate_article()`**:
+**`ArticleGenerationService.generate_article()`** (implements `ArticleGenerationServicePort`):
 ```python
-def generate_article(article, user_id, inputs, generator, repo,
-                     token_usage_repo=None, vocab=None, job_id=None) -> bool:
-    """Generate article content and save to repository."""
-    vocab_list = _get_vocabulary(user_id, inputs.language, inputs.level, vocab)
-    result = generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
-    article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
-    repo.save(article)
-    track_agent_usage(token_usage_repo, result.agent_usage, user_id, article.id, job_id or "")
-    return True
+class ArticleGenerationService(ArticleGenerationServicePort):
+    def __init__(self, generator: ArticleGeneratorPort, repo: ArticleRepository,
+                 vocabulary: VocabularyServicePort, token_usage: TokenUsageServicePort | None = None): ...
+
+    def generate_article(self, article, user_id, inputs, job_id=None) -> bool:
+        """Generate article content and save to repository."""
+        vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
+        result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
+        article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
+        self.repo.save(article)
+        self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
+        return True
 ```
 
-Note: The `llm: LLMPort` parameter has been removed. Cost calculation is now handled by the CrewAI adapter (anti-corruption layer), so `track_agent_usage()` receives `list[tuple[str, LLMCallResult]]` with costs already included.
+Note: Cost calculation is handled by the CrewAI adapter (anti-corruption layer), so `track_agent_usage()` receives `list[tuple[str, LLMCallResult]]` with costs already included.
 
 ### Progress Tracking
 
-**Module**: `server/adapter/crew/progress_listener.py`
+**Module**: `server/adapter/outbound/crew/progress_listener.py`
 
 `JobProgressListener` is a CrewAI event listener that updates job progress in real-time via `JobQueuePort` (no direct Redis dependency). Used within `CrewAIArticleGenerator.generate()` via `crewai_event_bus.scoped_handlers()`.
 
@@ -1677,27 +1680,29 @@ Note: The `llm: LLMPort` parameter has been removed. Cost calculation is now han
 | `review_article_quality` | 75 | 95 | Reviewing article quality |
 
 **Files**:
-- `server/worker/main.py` - Worker entry point and composition root
-- `server/worker/processor.py` - Job processing loop (`run_worker_loop`, `process_job`)
-- `server/services/article_submission_service.py` - API-side service (`submit_generation`)
-- `server/services/article_generation_service.py` - Worker-side service (`generate_article`)
-- `server/adapter/crew/article_generator.py` - CrewAI adapter (`CrewAIArticleGenerator`)
-- `server/adapter/crew/progress_listener.py` - Progress listener (`JobProgressListener`)
-- `server/adapter/queue/redis_job_queue.py` - Redis adapter (`RedisJobQueueAdapter`)
+- `server/adapter/inbound/worker/main.py` - Worker entry point (calls `bootstrap_worker()`)
+- `server/bootstrap/worker.py` - Worker composition root (`bootstrap_worker`)
+- `server/adapter/inbound/worker/processor.py` - Job processing loop (`run_worker_loop`, `process_job`)
+- `server/port/inbound/article_submission.py`, `server/port/inbound/article_generation.py` - Inbound ports
+- `server/services/article_submission_service.py` - API-side service (`ArticleSubmissionService.submit_generation`)
+- `server/services/article_generation_service.py` - Worker-side service (`ArticleGenerationService.generate_article`)
+- `server/adapter/outbound/crew/article_generator.py` - CrewAI adapter (`CrewAIArticleGenerator`)
+- `server/adapter/outbound/crew/progress_listener.py` - Progress listener (`JobProgressListener`)
+- `server/adapter/outbound/redis_job_queue.py` - Redis adapter (`RedisJobQueueAdapter`)
 
 ---
 
 ### Token Tracking in Article Generation
 
-Token usage during article generation is tracked via CrewAI's built-in per-agent metrics. The `CrewAIArticleGenerator` adapter returns a `GenerationResult` containing `agent_usage` as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter (anti-corruption layer) converts raw framework data to domain objects and calculates cost via `litellm.cost_per_token()`. The `ArticleGenerationService` then calls `track_agent_usage()` to persist each agent's usage to MongoDB.
+Token usage during article generation is tracked via CrewAI's built-in per-agent metrics. The `CrewAIArticleGenerator` adapter returns a `GenerationResult` containing `agent_usage` as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter (anti-corruption layer) converts raw framework data to domain objects and calculates cost via `litellm.cost_per_token()`. The `ArticleGenerationService` then calls `TokenUsageServicePort.track_agent_usage()` to persist each agent's usage to MongoDB.
 
 ```python
-# In article_generation_service.generate_article():
-result = generator.generate(inputs, vocab_list)  # ArticleGeneratorPort
+# In ArticleGenerationService.generate_article():
+result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)  # ArticleGeneratorPort
 # result.agent_usage = [('Article Finder', LLMCallResult(...)), ('Content Writer', LLMCallResult(...)), ...]
 
-if user_id and token_usage_repo and result.agent_usage:
-    track_agent_usage(token_usage_repo, result.agent_usage, user_id, article.id, job_id or "")
+if user_id and self.token_usage and result.agent_usage:
+    self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
 ```
 
 **Progress tracking** is handled separately by `JobProgressListener` (CrewAI event listener) which updates job status via `JobQueuePort` during generation.
@@ -1705,7 +1710,7 @@ if user_id and token_usage_repo and result.agent_usage:
 | Concern | Component | Storage | Scope |
 |---------|-----------|---------|-------|
 | Job progress | `JobProgressListener` | Redis (via `JobQueuePort`) | Per-task (4 tasks) |
-| Token usage | `track_agent_usage()` | MongoDB (via `TokenUsageRepository`) | Per-agent |
+| Token usage | `TokenUsageService.track_agent_usage()` | MongoDB (via `TokenUsageRepository`) | Per-agent |
 | Article content | `article.complete()` + `repo.save()` | MongoDB (via `ArticleRepository`) | Per-article |
 
 ---
@@ -1729,11 +1734,11 @@ The worker processes jobs through the following pipeline:
 
 ```
 1. run_worker_loop() polls job_queue.dequeue()
-2. process_job(ctx, repo, job_queue, generate)
+2. process_job(ctx, repo, job_queue, generation)
    a. job_queue.update_status('running')
    b. repo.get_by_id(ctx.article_id) -> Article
-   c. generate(article, user_id, inputs, job_id)
-      = article_generation_service.generate_article(...)
+   c. generation.generate_article(article, user_id, inputs, job_id)
+      (ArticleGenerationServicePort -> ArticleGenerationService)
    d. job_queue.update_status('completed') on success
    e. job_queue.update_status('failed') + repo.update_status(FAILED) on error
 ```
@@ -1743,8 +1748,8 @@ The worker processes jobs through the following pipeline:
 - Each CrewAI agent's token usage is tracked via `agent.llm.get_token_usage_summary()`
 - `CrewResult.get_agent_usage()` returns `list[tuple[str, LLMCallResult]]` -- domain value objects with cost already calculated
 - Cost is calculated in the CrewAI adapter via `litellm.cost_per_token()` (anti-corruption layer responsibility)
-- `track_agent_usage()` (in `services/token_usage_service.py`) converts each `LLMCallResult` to `TokenUsage` via `TokenUsage.from_llm_result()` (domain factory) and saves via `TokenUsageRepository`
-- `track_agent_usage()` depends only on `TokenUsageRepository` -- no `LLMPort` dependency
+- `TokenUsageService.track_agent_usage()` (in `services/token_usage_service.py`) converts each `LLMCallResult` to `TokenUsage` via `TokenUsage.from_llm_result()` (domain factory) and saves via `TokenUsageRepository`
+- `TokenUsageService` depends only on `TokenUsageRepository` -- no `LLMPort` dependency
 - All records share the same `article_id` for aggregation
 - Total article cost = sum of all individual agent records
 
@@ -1843,23 +1848,26 @@ print(f"Estimated cost: ${cost:.6f}")
 
 #### track_agent_usage()
 
-**Module**: `services/token_usage_service.py`
+**Module**: `services/token_usage_service.py` (`TokenUsageService`, implements `TokenUsageServicePort` in `port/inbound/token_usage.py`)
 
 **Description**: Track token usage for each agent after article generation. Accepts `list[tuple[str, LLMCallResult]]` -- domain value objects with cost already calculated by the CrewAI adapter.
 
 **Signature**:
 ```python
-def track_agent_usage(
-    repo: TokenUsageRepository,
-    agent_usage: list[tuple[str, LLMCallResult]],
-    user_id: str,
-    article_id: str | None,
-    job_id: str,
-) -> None
+class TokenUsageService(TokenUsageServicePort):
+    def __init__(self, repo: TokenUsageRepository): ...
+
+    def track_agent_usage(
+        self,
+        agent_usage: list[tuple[str, LLMCallResult]],
+        user_id: str,
+        article_id: str | None,
+        job_id: str,
+    ) -> None
 ```
 
 **Parameters**:
-- `repo`: `TokenUsageRepository` port for saving usage records
+- `repo` (constructor): `TokenUsageRepository` port for saving usage records
 - `agent_usage`: List of `(agent_name, LLMCallResult)` tuples from `GenerationResult.agent_usage`
 - `user_id`: User ID who initiated the generation
 - `article_id`: Article ID being generated (optional)
@@ -1869,7 +1877,7 @@ def track_agent_usage(
 1. Iterates through `agent_usage` list of `(agent_name, LLMCallResult)` tuples
 2. Skips agents with zero token usage
 3. Creates `TokenUsage` via `TokenUsage.from_llm_result()` domain factory for each agent
-4. Saves each `TokenUsage` record via `repo.save()`
+4. Saves each `TokenUsage` record via `self.repo.save()`
 5. Logs total number of agents saved
 
 **Error Handling**:
@@ -1896,15 +1904,14 @@ def track_agent_usage(
 **Integration in ArticleGenerationService**:
 ```python
 # services/article_generation_service.py
-from services.token_usage_service import track_agent_usage
+# self.token_usage is a TokenUsageServicePort injected via the constructor (bootstrap/worker.py)
 
 # After successful generation
-track_agent_usage(
-    repo=token_repo,
+self.token_usage.track_agent_usage(
     agent_usage=result.agent_usage,  # list[tuple[str, LLMCallResult]]
     user_id=user_id,
-    article_id=article_id,
-    job_id=job_id,
+    article_id=article.id,
+    job_id=job_id or "",
 )
 ```
 
@@ -1912,7 +1919,7 @@ track_agent_usage(
 
 ### CrewResult Class
 
-**Module**: `adapter/crew/main.py`
+**Module**: `adapter/outbound/crew/main.py`
 
 **Description**: Container for crew execution result with usage metrics extraction. Acts as an anti-corruption layer, converting raw CrewAI framework data to domain objects (`LLMCallResult`) including cost calculation via `litellm.cost_per_token()`.
 
@@ -1970,7 +1977,7 @@ def get_agent_usage(self) -> list[tuple[str, LLMCallResult]]
 
 **Example**:
 ```python
-from adapter.crew.main import run as run_crew
+from adapter.outbound.crew.main import run as run_crew
 
 result = run_crew(inputs={"language": "German", "level": "B1", ...})
 
@@ -2023,7 +2030,7 @@ for agent_name, stats in result.get_agent_usage():
 
 ### Conjugations Model
 
-**File**: `server/api/models.py:12-21`
+**File**: `server/adapter/inbound/api/models.py:12-21`
 
 **Purpose**: Store verb conjugation forms across tenses (present, past, perfect).
 
@@ -2073,7 +2080,7 @@ if isinstance(v, Conjugations):
 
 ### VocabularyRequest Model
 
-**File**: `server/api/models.py:91-117`
+**File**: `server/adapter/inbound/api/models.py:91-117`
 
 **Purpose**: Request model for adding vocabulary with automatic type conversion.
 

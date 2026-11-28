@@ -11,7 +11,7 @@ export const fetchCache = 'force-no-store'
  * GET /api/articles/[id]/vocabularies
  */
 export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const params = await props.params
   try {
     const articleId = params.id
 
@@ -25,10 +25,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))
-      return NextResponse.json(
-        errorData,
-        { status: response.status }
-      )
+      return NextResponse.json(errorData, { status: response.status })
     }
 
     const data = await response.json()
@@ -36,9 +33,6 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
   } catch (error: unknown) {
     console.error('[Article Vocabularies API] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(
-      { error: 'Internal server error', message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }
 }

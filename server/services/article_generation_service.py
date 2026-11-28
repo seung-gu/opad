@@ -6,77 +6,65 @@ Worker-side flow: vocabulary filtering → generation → save → token trackin
 import logging
 
 from domain.model.article import Article, ArticleInputs
-from domain.model.cefr import CEFRLevel, Level
-from port.article_generator import ArticleGeneratorPort
-from port.article_repository import ArticleRepository
-from port.token_usage_repository import TokenUsageRepository
-from port.vocabulary_repository import VocabularyRepository
-from services.token_usage_service import track_agent_usage
+from port.inbound.article_generation import ArticleGenerationServicePort
+from port.inbound.token_usage import TokenUsageServicePort
+from port.inbound.vocabulary import VocabularyServicePort
+from port.outbound.article_generator import ArticleGeneratorPort
+from port.outbound.repository.article import ArticleRepository
 
 logger = logging.getLogger(__name__)
 
 
-def generate_article(
-    article: Article,
-    user_id: str | None,
-    inputs: ArticleInputs,
-    generator: ArticleGeneratorPort,
-    repo: ArticleRepository,
-    token_usage_repo: TokenUsageRepository | None = None,
-    vocab: VocabularyRepository | None = None,
-    job_id: str | None = None,
-) -> bool:
-    """Generate article content and save to repository.
+class ArticleGenerationService(ArticleGenerationServicePort):
+    def __init__(
+        self,
+        generator: ArticleGeneratorPort,
+        repo: ArticleRepository,
+        vocabulary: VocabularyServicePort,
+        token_usage: TokenUsageServicePort | None = None,
+    ):
+        self.generator = generator
+        self.repo = repo
+        self.vocabulary = vocabulary
+        self.token_usage = token_usage
 
-    Returns:
-        True if successful, False if generation or save failed.
-    """
-    # 1. Vocabulary filtering
-    vocab_list = _get_vocabulary(user_id, inputs.language, inputs.level, vocab)
+    def generate_article(
+        self,
+        article: Article,
+        user_id: str | None,
+        inputs: ArticleInputs,
+        job_id: str | None = None,
+    ) -> bool:
+        """Generate article content and save to repository.
 
-    # 2. Generate via port
-    result = generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
+        Returns:
+            True if successful, False if generation or save failed.
+        """
+        # 1. Vocabulary filtering
+        vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
 
-    # 3. Update article domain object
-    article.complete(
-        content=result.content,
-        source=result.source,
-        edit_history=result.edit_history,
-    )
+        # 2. Generate via port
+        result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
 
-    # 4. Save to repository
-    if not repo.save(article):
-        logger.error("Failed to save article", extra={"articleId": article.id})
-        return False
-
-    # 5. Track token usage
-    if user_id and token_usage_repo and result.agent_usage:
-        track_agent_usage(
-            token_usage_repo,
-            result.agent_usage,
-            user_id,
-            article.id,
-            job_id or "",
+        # 3. Update article domain object
+        article.complete(
+            content=result.content,
+            source=result.source,
+            edit_history=result.edit_history,
         )
 
-    return True
+        # 4. Save to repository
+        if not self.repo.save(article):
+            logger.error("Failed to save article", extra={"articleId": article.id})
+            return False
 
+        # 5. Track token usage
+        if user_id and self.token_usage and result.agent_usage:
+            self.token_usage.track_agent_usage(
+                result.agent_usage,
+                user_id,
+                article.id,
+                job_id or "",
+            )
 
-def _get_vocabulary(
-    user_id: str | None,
-    language: str,
-    level: Level | None,
-    vocab: VocabularyRepository | None,
-) -> list[str]:
-    """Fetch user's vocabulary filtered by target level."""
-    if not user_id or not language or not vocab:
-        return []
-
-    levels = CEFRLevel.range(CEFRLevel.next(level))
-    vocab_list = vocab.find_lemmas(
-        user_id=user_id,
-        language=language,
-        levels=levels,
-        limit=50,
-    )
-    return vocab_list if vocab_list else []
+        return True

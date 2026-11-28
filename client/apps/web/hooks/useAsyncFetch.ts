@@ -57,7 +57,7 @@ export function useAsyncFetch<T>() {
         setLoading(false)
       }
     },
-    [router]
+    [router],
   )
 
   return {
@@ -66,6 +66,6 @@ export function useAsyncFetch<T>() {
     error,
     fetch: fetchData,
     setData,
-    setError
+    setError,
   }
 }

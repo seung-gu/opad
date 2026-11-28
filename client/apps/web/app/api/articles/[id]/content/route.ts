@@ -7,14 +7,14 @@ export const fetchCache = 'force-no-store'
 
 /**
  * Get article content from FastAPI (MongoDB).
- * 
+ *
  * Flow:
  * 1. Extract article ID from route params
  * 2. Call FastAPI GET /articles/:id/content
  * 3. Return markdown content
  */
 export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const params = await props.params
   try {
     const articleId = params.id
 
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
           headers: {
             'Content-Type': 'text/markdown',
           },
-        }
+        },
       )
     }
 
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
             headers: {
               'Content-Type': 'text/markdown',
             },
-          }
+          },
         )
       }
       throw new Error(`Failed to fetch article: ${response.statusText}`)
@@ -62,20 +62,19 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
     })
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    console.error(JSON.stringify({
-      source: 'web',
-      level: 'error',
-      endpoint: `/api/articles/${params.id}/content`,
-      message: `Fatal error: ${errorMessage}`
-    }))
-    return new NextResponse(
-      `# Error\n\nFailed to load article: ${errorMessage}`,
-      {
-        status: 500,
-        headers: {
-          'Content-Type': 'text/markdown',
-        },
-      }
+    console.error(
+      JSON.stringify({
+        source: 'web',
+        level: 'error',
+        endpoint: `/api/articles/${params.id}/content`,
+        message: `Fatal error: ${errorMessage}`,
+      }),
     )
+    return new NextResponse(`# Error\n\nFailed to load article: ${errorMessage}`, {
+      status: 500,
+      headers: {
+        'Content-Type': 'text/markdown',
+      },
+    })
   }
 }

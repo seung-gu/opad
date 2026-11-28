@@ -57,13 +57,13 @@ export function useStatusPolling({
   enabled,
   onComplete,
   onError,
-  interval = 5000
+  interval = 5000,
 }: UseStatusPollingProps): UseStatusPollingResult {
   const [progress, setProgress] = useState<ProgressState>({
     current_task: '',
     progress: 0,
     message: '',
-    error: null
+    error: null,
   })
   const [isPolling, setIsPolling] = useState(false)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
@@ -85,12 +85,12 @@ export function useStatusPolling({
       const data = await response.json()
 
       // Update progress state only if changed
-      setProgress(prev => {
+      setProgress((prev) => {
         const newProgress: ProgressState = {
           current_task: data.current_task || '',
           progress: data.progress || 0,
           message: data.message || '',
-          error: data.error || null
+          error: data.error || null,
         }
 
         // Check if anything changed
@@ -158,6 +158,6 @@ export function useStatusPolling({
 
   return {
     progress,
-    isPolling
+    isPolling,
   }
 }

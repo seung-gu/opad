@@ -7,10 +7,10 @@ from pathlib import Path
 
 # Add server to path
 server_path = Path(__file__).parent
-src_path = server_path.parent
+src_path = Path(__file__).resolve().parents[3] / "server"
 sys.path.insert(0, str(src_path))
 
-from api.main import app
+from adapter.inbound.api.main import app
 
 
 def main():

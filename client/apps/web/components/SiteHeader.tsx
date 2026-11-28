@@ -28,7 +28,10 @@ export default function SiteHeader({ title }: Readonly<{ title?: string }>) {
         }`}
       >
         {title && (
-          <Link href="/" className="font-serif text-[17px] italic text-text-dim transition-colors hover:text-accent">
+          <Link
+            href="/"
+            className="font-serif text-[17px] italic text-text-dim transition-colors hover:text-accent"
+          >
             {title}
           </Link>
         )}
@@ -48,7 +51,11 @@ export default function SiteHeader({ title }: Readonly<{ title?: string }>) {
           {isAuthenticated ? (
             <span className="flex items-baseline gap-3 whitespace-nowrap">
               <span className="text-foreground">{user?.name || user?.email}</span>
-              <button type="button" onClick={logout} className="text-text-dim transition-colors hover:text-accent">
+              <button
+                type="button"
+                onClick={logout}
+                className="text-text-dim transition-colors hover:text-accent"
+              >
                 Sign out
               </button>
             </span>

@@ -22,7 +22,7 @@ export const VOCABULARY_SORTS: { value: VocabularySort; label: string }[] = [
  */
 export function sortVocabularies(
   entries: VocabularyCount[],
-  sort: VocabularySort
+  sort: VocabularySort,
 ): VocabularyCount[] {
   const byLemma = (a: VocabularyCount, b: VocabularyCount) =>
     a.lemma.localeCompare(b.lemma, undefined, { sensitivity: 'base' })

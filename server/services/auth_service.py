@@ -10,7 +10,8 @@ import bcrypt
 
 from domain.model.errors import DomainError, DuplicateError, ValidationError
 from domain.model.user import User
-from port.user_repository import UserRepository
+from port.inbound.auth import AuthServicePort
+from port.outbound.repository.user import UserRepository
 
 BCRYPT_ROUNDS = 12
 
@@ -35,39 +36,42 @@ def _validate_password(password: str) -> None:
         raise ValidationError("Password must contain at least one number")
 
 
-def register(repo: UserRepository, email: str, password: str, name: str) -> User:
-    """Register a new user.
+class AuthService(AuthServicePort):
+    def __init__(self, repo: UserRepository):
+        self.repo = repo
 
-    Returns the created User domain object.
+    def register(self, email: str, password: str, name: str) -> User:
+        """Register a new user.
 
-    Raises:
-        DuplicateError: email already registered
-        ValidationError: password does not meet strength requirements
-    """
-    if repo.get_by_email(email):
-        raise DuplicateError("Email already registered")
+        Returns the created User domain object.
 
-    _validate_password(password)
-    password_hash = _hash_password(password)
+        Raises:
+            DuplicateError: email already registered
+            ValidationError: password does not meet strength requirements
+        """
+        if self.repo.get_by_email(email):
+            raise DuplicateError("Email already registered")
 
-    user = repo.create(email=email, password_hash=password_hash, name=name)
-    if not user:
-        raise DomainError("Failed to create user")
-    return user
+        _validate_password(password)
+        password_hash = _hash_password(password)
 
+        user = self.repo.create(email=email, password_hash=password_hash, name=name)
+        if not user:
+            raise DomainError("Failed to create user")
+        return user
 
-def authenticate(repo: UserRepository, email: str, password: str) -> User:
-    """Authenticate a user by email and password.
+    def authenticate(self, email: str, password: str) -> User:
+        """Authenticate a user by email and password.
 
-    Returns the authenticated User domain object.
-    Uses constant-time comparison and doesn't reveal whether email exists.
+        Returns the authenticated User domain object.
+        Uses constant-time comparison and doesn't reveal whether email exists.
 
-    Raises:
-        ValidationError: invalid credentials (deliberately vague)
-    """
-    user = repo.get_by_email(email)
-    if not user or not _verify_password(password, user.password_hash):
-        raise ValidationError("Invalid email or password")
+        Raises:
+            ValidationError: invalid credentials (deliberately vague)
+        """
+        user = self.repo.get_by_email(email)
+        if not user or not _verify_password(password, user.password_hash):
+            raise ValidationError("Invalid email or password")
 
-    repo.update_last_login(user.id)
-    return user
+        self.repo.update_last_login(user.id)
+        return user

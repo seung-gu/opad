@@ -9,7 +9,7 @@ export const fetchCache = 'force-no-store'
  * Delete vocabulary endpoint
  */
 export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const params = await props.params
   try {
     const vocabularyId = params.id
 
@@ -21,10 +21,7 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ id
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))
-      return NextResponse.json(
-        errorData,
-        { status: response.status }
-      )
+      return NextResponse.json(errorData, { status: response.status })
     }
 
     const data = await response.json()
@@ -32,9 +29,6 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ id
   } catch (error: unknown) {
     console.error('[Vocabulary API] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json(
-      { error: 'Internal server error', message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }
 }

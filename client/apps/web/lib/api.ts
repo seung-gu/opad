@@ -28,7 +28,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
 
   const headers = {
     ...options.headers,
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   }
 
   return fetch(url, {
@@ -91,7 +91,7 @@ export interface FetchFromApiOptions {
  */
 export async function fetchFromApi(
   url: string,
-  options: FetchFromApiOptions = {}
+  options: FetchFromApiOptions = {},
 ): Promise<Response> {
   const {
     method = 'GET',
@@ -119,8 +119,7 @@ export async function fetchFromApi(
     return response
   } catch (fetchError: unknown) {
     clearTimeout(timeoutId)
-    const error =
-      fetchError instanceof Error ? fetchError : new Error('Unknown fetch error')
+    const error = fetchError instanceof Error ? fetchError : new Error('Unknown fetch error')
     const isTimeout = error.name === 'AbortError'
     const seconds = Math.round(timeoutMs / 1000)
     const errorMsg = isTimeout

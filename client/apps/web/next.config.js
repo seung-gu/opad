@@ -8,8 +8,7 @@ const nextConfig = {
       config.devtool = 'eval-source-map'
     }
     return config
-  }
+  },
 }
 
 module.exports = nextConfig
-
