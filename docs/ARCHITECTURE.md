@@ -558,7 +558,7 @@ In-memory adapters for unit testing. No external dependencies required.
 
 #### API (`server/bootstrap/api.py`)
 
-`bootstrap_api(db)` fills `ApiServices` (`adapter/inbound/api/api_services.py`), a dataclass whose fields are typed by inbound port. Routes import `ApiServices` from there, not from `bootstrap/api.py`, so they never import adapter modules:
+`bootstrap_api(db)` fills `ApiServices` (`adapter/inbound/api/api_services.py`), a dataclass whose fields are typed by inbound port. `ApiServices` holds only port types, so code that needs the type (routes, tests) does not depend on `bootstrap/api.py`. The routes still load the adapters at runtime through `dependencies.get_services()`:
 
 | Field | Port | Built from |
 |-------|------|------------|

@@ -1,7 +1,7 @@
 """The services API routes call, typed by inbound port.
 
-Routes import this, not bootstrap/api.py, so they never pull in the adapter modules.
-bootstrap/api.py fills it with the real services.
+It holds only port types, so code that needs the type (routes, tests, later the MCP server)
+does not depend on bootstrap/api.py. bootstrap/api.py fills it with the real services.
 """
 
 from dataclasses import dataclass

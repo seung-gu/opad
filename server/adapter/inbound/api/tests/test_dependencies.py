@@ -89,10 +89,6 @@ class TestGetArticleRepo(unittest.TestCase):
             self.assertTrue(hasattr(repo, method), f"MongoArticleRepository missing protocol method: {method}")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestGetServices(unittest.TestCase):
     """get_services() builds the services per request, so a down MongoDB is a 503 for that request."""
 
@@ -116,3 +112,7 @@ class TestGetServices(unittest.TestCase):
 
         mock_bootstrap.assert_called_once_with(mock_db)
         self.assertIs(services, mock_bootstrap.return_value)
+
+
+if __name__ == "__main__":
+    unittest.main()
