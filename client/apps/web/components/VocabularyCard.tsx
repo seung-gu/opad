@@ -48,13 +48,16 @@ export default function VocabularyCard({
 }: Readonly<VocabularyCardProps>) {
   const [examplesExpanded, setExamplesExpanded] = useState(false)
 
-  const hasConjugations = conjugations && (
-    conjugations.present || conjugations.past || conjugations.participle ||
-    conjugations.genitive || conjugations.plural
-  )
+  const hasConjugations =
+    conjugations &&
+    (conjugations.present ||
+      conjugations.past ||
+      conjugations.participle ||
+      conjugations.genitive ||
+      conjugations.plural)
   const isVerb = conjugations?.present || conjugations?.past || conjugations?.participle
 
-  const toggleExamples = () => setExamplesExpanded(prev => !prev)
+  const toggleExamples = () => setExamplesExpanded((prev) => !prev)
 
   const headword = (
     <div className="flex items-baseline gap-2 flex-wrap">
@@ -91,7 +94,7 @@ export default function VocabularyCard({
           ) : (
             [
               conjugations?.genitive && `Gen. ${conjugations.genitive}`,
-              conjugations?.plural && `Pl. ${conjugations.plural}`
+              conjugations?.plural && `Pl. ${conjugations.plural}`,
             ]
               .filter(Boolean)
               .join(' · ')
@@ -109,9 +112,14 @@ export default function VocabularyCard({
         </button>
         {examplesExpanded && (
           <div className="mt-1 space-y-0.5">
-            <p className="font-serif text-[14px] italic leading-relaxed text-text-dim">{sentence}</p>
+            <p className="font-serif text-[14px] italic leading-relaxed text-text-dim">
+              {sentence}
+            </p>
             {examples?.slice(0, 3).map((example) => (
-              <p key={example} className="font-serif text-[14px] italic leading-relaxed text-text-dim">
+              <p
+                key={example}
+                className="font-serif text-[14px] italic leading-relaxed text-text-dim"
+              >
                 {example}
               </p>
             ))}
@@ -124,7 +132,9 @@ export default function VocabularyCard({
           <Link href={`/articles/${articleId}`} className="text-accent">
             View in article
           </Link>
-          {createdAt && <span className="text-text-dim">{new Date(createdAt).toLocaleDateString()}</span>}
+          {createdAt && (
+            <span className="text-text-dim">{new Date(createdAt).toLocaleDateString()}</span>
+          )}
         </div>
       )}
     </>

@@ -107,8 +107,20 @@ export default function InputForm({ onSubmit, loading = false }: InputFormProps)
           </select>
         </div>
 
-        <Segmented label="Level" options={LEVELS} value={level} onChange={setLevel} disabled={loading} />
-        <Segmented label="Words" options={LENGTHS} value={length} onChange={setLength} disabled={loading} />
+        <Segmented
+          label="Level"
+          options={LEVELS}
+          value={level}
+          onChange={setLevel}
+          disabled={loading}
+        />
+        <Segmented
+          label="Words"
+          options={LENGTHS}
+          value={length}
+          onChange={setLength}
+          disabled={loading}
+        />
 
         <button type="submit" disabled={loading} className="btn-primary ml-auto">
           {loading ? 'Generating' : 'Generate'}

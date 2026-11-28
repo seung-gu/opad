@@ -9,11 +9,7 @@ export const metadata: Metadata = {
   description: 'Educational reading materials for language learners',
 }
 
-export default function RootLayout({
-  children,
-}: {
-  children: ReactNode
-}) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body className="bg-background text-foreground font-sans">
@@ -22,4 +18,3 @@ export default function RootLayout({
     </html>
   )
 }
-

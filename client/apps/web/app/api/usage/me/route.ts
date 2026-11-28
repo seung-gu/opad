@@ -33,10 +33,7 @@ export async function GET(request: NextRequest) {
     const authorization = request.headers.get('authorization')
 
     if (!authorization) {
-      return NextResponse.json(
-        { error: 'Authorization header required' },
-        { status: 401 }
-      )
+      return NextResponse.json({ error: 'Authorization header required' }, { status: 401 })
     }
 
     // Call FastAPI to get usage summary
@@ -44,15 +41,12 @@ export async function GET(request: NextRequest) {
 
     if (!response.ok) {
       if (response.status === 401) {
-        return NextResponse.json(
-          { error: 'Unauthorized' },
-          { status: 401 }
-        )
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
       const errorData = await response.json().catch(() => ({}))
       return NextResponse.json(
         { error: errorData.detail || `Failed to fetch usage data` },
-        { status: response.status }
+        { status: response.status },
       )
     }
 
@@ -61,9 +55,6 @@ export async function GET(request: NextRequest) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch usage data'
     console.error('Error fetching usage:', message)
-    return NextResponse.json(
-      { error: message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

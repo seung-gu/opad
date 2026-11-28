@@ -30,36 +30,39 @@ export default function UsagePage() {
   const [days, setDays] = useState(30)
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  const fetchUsage = useCallback(async (signal?: AbortSignal) => {
-    try {
-      setLoading(true)
-      setError(null)
+  const fetchUsage = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        setLoading(true)
+        setError(null)
 
-      const response = await fetchWithAuth(`/api/usage/me?days=${days}`, { signal })
+        const response = await fetchWithAuth(`/api/usage/me?days=${days}`, { signal })
 
-      if (!response.ok) {
-        if (response.status === 401) {
-          router.push('/login')
+        if (!response.ok) {
+          if (response.status === 401) {
+            router.push('/login')
+            return
+          }
+          const errorMsg = await parseErrorResponse(response, 'Failed to load usage data')
+          throw new Error(errorMsg)
+        }
+
+        const data: TokenUsageSummary = await response.json()
+        setSummary(data)
+      } catch (err: unknown) {
+        // Ignore aborted requests
+        if (err instanceof Error && err.name === 'AbortError') {
           return
         }
-        const errorMsg = await parseErrorResponse(response, 'Failed to load usage data')
-        throw new Error(errorMsg)
+        const message = err instanceof Error ? err.message : 'Failed to load usage data'
+        setError(message)
+        console.error('Error fetching usage:', err)
+      } finally {
+        setLoading(false)
       }
-
-      const data: TokenUsageSummary = await response.json()
-      setSummary(data)
-    } catch (err: unknown) {
-      // Ignore aborted requests
-      if (err instanceof Error && err.name === 'AbortError') {
-        return
-      }
-      const message = err instanceof Error ? err.message : 'Failed to load usage data'
-      setError(message)
-      console.error('Error fetching usage:', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [router, days])
+    },
+    [router, days],
+  )
 
   const createFetchWithAbort = useCallback(() => {
     // Cancel any in-flight request
@@ -134,7 +137,9 @@ export default function UsagePage() {
         <ErrorAlert error={error} onRetry={createFetchWithAbort} />
 
         {loading && !hasData && (
-          <p className="border-t border-border-card py-10 text-[14px] text-text-dim">Loading usage data…</p>
+          <p className="border-t border-border-card py-10 text-[14px] text-text-dim">
+            Loading usage data…
+          </p>
         )}
 
         {!loading && !error && !hasData && (

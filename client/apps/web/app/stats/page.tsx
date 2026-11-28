@@ -32,12 +32,12 @@ export default function StatsPage() {
         setLoading(true)
         setError(null)
         const response = await fetch('/api/stats')
-        
+
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}))
           throw new Error(errorData.error || 'Failed to fetch statistics')
         }
-        
+
         const data = await response.json()
         setStats(data)
       } catch (error_: unknown) {
@@ -50,7 +50,6 @@ export default function StatsPage() {
 
     fetchStats()
   }, [])
-
 
   if (loading) {
     return (
@@ -139,7 +138,9 @@ export default function StatsPage() {
             ))}
             <li className="flex items-baseline justify-between gap-6 border-b border-border-card py-3 text-[14px] last:border-b-0">
               <span className="text-foreground">Average document</span>
-              <span className="tabular-nums text-text-dim">{formatBytes(stats.avg_document_size_bytes)}</span>
+              <span className="tabular-nums text-text-dim">
+                {formatBytes(stats.avg_document_size_bytes)}
+              </span>
             </li>
           </ul>
         </section>

@@ -25,7 +25,8 @@ export default function ArticleCard({ article }: ArticleCardProps) {
 
       <span className="flex shrink-0 items-baseline gap-3 text-[12px] text-text-dim">
         <span>
-          {article.language} · {article.level} · {article.length} words · {formatDateTime(article.created_at)}
+          {article.language} · {article.level} · {article.length} words ·{' '}
+          {formatDateTime(article.created_at)}
         </span>
         {article.status !== 'completed' && <ArticleStatusBadge status={article.status} />}
       </span>

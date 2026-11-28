@@ -15,10 +15,7 @@ export async function GET(request: NextRequest) {
     const authorization = request.headers.get('authorization')
 
     if (!authorization) {
-      return NextResponse.json(
-        { detail: 'Not authenticated' },
-        { status: 401 }
-      )
+      return NextResponse.json({ detail: 'Not authenticated' }, { status: 401 })
     }
 
     const response = await fetchFromApi(`${apiBaseUrl}/auth/me`, {
@@ -36,7 +33,7 @@ export async function GET(request: NextRequest) {
     console.error('Get current user error:', error)
     return NextResponse.json(
       { detail: error instanceof Error ? error.message : 'Internal server error' },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

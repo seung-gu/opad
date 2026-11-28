@@ -23,5 +23,9 @@ export default function ArticleStatusBadge({ status, className = '' }: ArticleSt
 
   const config = statusConfig[status] || statusConfig.running
 
-  return <span className={`text-[12px] font-medium ${config.colorClass} ${className}`}>{config.label}</span>
+  return (
+    <span className={`text-[12px] font-medium ${config.colorClass} ${className}`}>
+      {config.label}
+    </span>
+  )
 }

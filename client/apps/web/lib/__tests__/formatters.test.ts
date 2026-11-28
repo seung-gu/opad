@@ -31,7 +31,7 @@ describe('formatters', () => {
       const dateString = '2024-01-29T12:30:00Z'
       const result = formatDate(dateString, 'en-US', {
         year: 'numeric',
-        month: 'short'
+        month: 'short',
       })
 
       expect(result).toBeDefined()
@@ -141,13 +141,9 @@ describe('formatters', () => {
     })
 
     it('should work with various valid date formats', () => {
-      const dates = [
-        '2024-01-01T00:00:00Z',
-        '2024-12-31T23:59:59Z',
-        '2024-06-15T12:00:00+00:00'
-      ]
+      const dates = ['2024-01-01T00:00:00Z', '2024-12-31T23:59:59Z', '2024-06-15T12:00:00+00:00']
 
-      dates.forEach(date => {
+      dates.forEach((date) => {
         const result = formatDateShort(date)
         expect(result).toBeDefined()
         expect(typeof result).toBe('string')
@@ -223,10 +219,10 @@ describe('formatters', () => {
       const dates = [
         '2024-01-29T12:30:00Z',
         '2024-01-29T12:30:00+05:30',
-        '2024-01-29T12:30:00-08:00'
+        '2024-01-29T12:30:00-08:00',
       ]
 
-      dates.forEach(date => {
+      dates.forEach((date) => {
         const result = formatDateTime(date)
         expect(result).toBeDefined()
         expect(typeof result).toBe('string')
@@ -242,13 +238,9 @@ describe('formatters', () => {
     })
 
     it('should work with dates across different months', () => {
-      const dates = [
-        '2024-01-15T10:00:00Z',
-        '2024-06-15T10:00:00Z',
-        '2024-12-15T10:00:00Z'
-      ]
+      const dates = ['2024-01-15T10:00:00Z', '2024-06-15T10:00:00Z', '2024-12-15T10:00:00Z']
 
-      dates.forEach(date => {
+      dates.forEach((date) => {
         const result = formatDateTime(date)
         expect(result).toBeDefined()
         expect(result).toContain('2024')

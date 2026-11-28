@@ -7,22 +7,19 @@ export const fetchCache = 'force-no-store'
 
 /**
  * Get article metadata by ID from FastAPI.
- * 
+ *
  * Flow:
  * 1. Extract article ID from route params
  * 2. Call FastAPI GET /articles/:id
  * 3. Return article metadata
  */
 export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const params = await props.params
   try {
     const articleId = params.id
 
     if (!articleId) {
-      return NextResponse.json(
-        { error: 'Article ID is required' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Article ID is required' }, { status: 400 })
     }
 
     // Get Authorization header from client request
@@ -35,10 +32,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 
     if (!response.ok) {
       if (response.status === 404) {
-        return NextResponse.json(
-          { error: 'Article not found' },
-          { status: 404 }
-        )
+        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
       }
       const errorData = await response.json().catch(() => ({}))
       throw new Error(errorData.detail || `Failed to fetch article: ${response.statusText}`)
@@ -49,15 +43,14 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
     return NextResponse.json(article)
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : 'Failed to load article'
-    console.error(JSON.stringify({
-      source: 'web',
-      level: 'error',
-      endpoint: `/api/articles/${params.id}`,
-      message: `Failed to load article: ${errorMessage}`
-    }))
-    return NextResponse.json(
-      { error: errorMessage },
-      { status: 500 }
+    console.error(
+      JSON.stringify({
+        source: 'web',
+        level: 'error',
+        endpoint: `/api/articles/${params.id}`,
+        message: `Failed to load article: ${errorMessage}`,
+      }),
     )
+    return NextResponse.json({ error: errorMessage }, { status: 500 })
   }
 }

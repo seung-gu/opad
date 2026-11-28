@@ -14,7 +14,7 @@ export const fetchCache = 'force-no-store'
  * 3. Return token usage records
  */
 export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const params = await props.params
   try {
     const { id: articleId } = params
 
@@ -24,10 +24,7 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
     const authorization = request.headers.get('authorization')
 
     if (!authorization) {
-      return NextResponse.json(
-        { error: 'Authorization header required' },
-        { status: 401 }
-      )
+      return NextResponse.json({ error: 'Authorization header required' }, { status: 401 })
     }
 
     // Call FastAPI to get article usage
@@ -35,27 +32,21 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
 
     if (!response.ok) {
       if (response.status === 401) {
-        return NextResponse.json(
-          { error: 'Unauthorized' },
-          { status: 401 }
-        )
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
       }
       if (response.status === 403) {
         return NextResponse.json(
-          { error: 'You don\'t have permission to access this article\'s usage' },
-          { status: 403 }
+          { error: "You don't have permission to access this article's usage" },
+          { status: 403 },
         )
       }
       if (response.status === 404) {
-        return NextResponse.json(
-          { error: 'Article not found' },
-          { status: 404 }
-        )
+        return NextResponse.json({ error: 'Article not found' }, { status: 404 })
       }
       const errorData = await response.json().catch(() => ({}))
       return NextResponse.json(
         { error: errorData.detail || 'Failed to fetch article usage' },
-        { status: response.status }
+        { status: response.status },
       )
     }
 
@@ -64,9 +55,6 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to fetch article usage'
     console.error('Error fetching article usage:', message)
-    return NextResponse.json(
-      { error: message },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
