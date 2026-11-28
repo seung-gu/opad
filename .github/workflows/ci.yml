@@ -1,6 +1,6 @@
 name: CI
 
-# PR checks. ruff and API types repeat .pre-commit-config.yaml for commits made without the hook.
+# PR checks. ruff (in Backend CI) and API types repeat .pre-commit-config.yaml for commits made without the hook.
 on:
   pull_request:
   push:
@@ -16,20 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ruff:
-    name: ruff
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-        with:
-          enable-cache: true
-      - run: uv run --locked --only-dev --no-build ruff check .
-      - run: uv run --locked --only-dev --no-build ruff format --check .
-
-  pytest:
-    name: pytest
+  backend:
+    name: Backend CI
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -41,7 +29,30 @@ jobs:
           enable-cache: true
       # Tests import both api (fastapi, jose, bcrypt) and worker (crewai, trafilatura) code.
       - run: uv sync --locked --no-build --no-install-project --extra api --extra worker
+      - run: uv run --no-sync --no-build ruff check .
+      - run: uv run --no-sync --no-build ruff format --check .
       - run: uv run --no-sync --no-build pytest server -q
+
+  backend-images:
+    # Backend CI installs both extras, so it cannot see api code importing a worker-only package
+    # (or the reverse). Each image is built with one extra; import its entry point with only that.
+    name: Backend image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, worker]
+    env:
+      JWT_SECRET_KEY: ci-only
+      PYTHONPATH: server
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-build --no-install-project --no-dev --extra ${{ matrix.image }}
+      - run: uv run --no-sync --no-build python -c "import adapter.inbound.${{ matrix.image }}.main"
 
   api-types:
     name: API types up to date
@@ -72,6 +83,37 @@ jobs:
             exit 1
           fi
 
+  web:
+    name: Web CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@opad/web..."
+      - run: pnpm --filter @opad/web test
+      - run: pnpm --filter @opad/web exec tsc --noEmit
+      - run: pnpm --filter @opad/web build
+
+  mobile:
+    name: Mobile CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@opad/mobile..."
+      - run: pnpm --filter @opad/mobile exec tsc --noEmit
+      - run: pnpm --filter @opad/mobile lint
+
   branch-name:
     name: Branch name
     if: github.event_name == 'pull_request'
@@ -81,17 +123,49 @@ jobs:
       - name: Check branch name
         env:
           BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
         run: |
+          # main only takes the release PR from dev
+          if [ "$BASE" = "main" ]; then
+            if [ "$BRANCH" != "dev" ]; then
+              echo "::error::main에는 dev만 머지할 수 있음: $BRANCH (작업 브랜치는 dev로 PR을 올림)"
+              exit 1
+            fi
+            exit 0
+          fi
           pattern='^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$'
           if ! printf '%s' "$BRANCH" | grep -Eq "$pattern"; then
             echo "::error::브랜치 이름이 규칙에 맞지 않음: $BRANCH (예: refactor/225-inbound-ports, 티켓 없는 유지보수는 chore/bump-deps, 문서는 docs/setup-guide)"
             exit 1
           fi
 
+  no-merge-commits:
+    name: No merge commits
+    # Skipped for the release PR (dev -> main): dev holds the merge commit of every merged PR.
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The default ref is the merge commit GitHub makes; check the PR branch itself.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Check merge commits
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          merges=$(git rev-list --merges "$BASE..HEAD")
+          if [ -n "$merges" ]; then
+            echo "::error::브랜치에 merge 커밋이 있음. git rebase $BASE 후 force push로 정리 (Update branch는 'Update with rebase'로)"
+            git log --oneline --merges "$BASE..HEAD"
+            exit 1
+          fi
+
   all-checks: # the only check the ruleset requires; add new jobs to needs
     name: all-checks
     if: always()
-    needs: [ruff, pytest, api-types, branch-name]
+    needs: [backend, backend-images, api-types, web, mobile, branch-name, no-merge-commits]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

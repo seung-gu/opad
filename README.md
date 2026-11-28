@@ -226,6 +226,16 @@ The PR check `Branch name` enforces this pattern:
 ^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$
 ```
 
+History is semi-linear: every PR starts from the tip of its target and closes with one merge commit.
+
+| Target | How a PR gets in | Enforced by |
+| --- | --- | --- |
+| `dev` | Rebase the branch onto the tip of `dev`, then merge commit | Ruleset `dev` (merge commit only, branch must be up to date), PR check `No merge commits` |
+| `main` | Merge commit, from `dev` only | Ruleset `main` (merge commit only), PR check `Branch name` |
+
+- `No merge commits`: a PR branch to `dev` must not contain merge commits. Bring in `dev` with `git rebase origin/dev` and a force push (or "Update with rebase"), not with a merge.
+- A PR to `main` from any branch other than `dev` fails `Branch name`.
+
 ## Documentation
 
 - **[ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Detailed system architecture and design
