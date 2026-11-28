@@ -44,6 +44,7 @@ type = "crew"
 [dependency-groups]
 dev = [
     "pre-commit>=4.6.2",
+    "pytest>=9.0.2",
     "radon>=6.0.1",
     "ruff>=0.17.6",
 ]
