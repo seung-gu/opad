@@ -207,6 +207,25 @@ pnpm --filter @opad/web exec tsc --noEmit
 pnpm --filter @opad/mobile exec tsc --noEmit
 ```
 
+## Contributing
+
+Branch from `dev`. Name the branch `<type>/<issue number>-<short-description>` (e.g. `refactor/225-inbound-ports`). Maintenance without an issue uses `chore/<short-description>`, and docs without an issue use `docs/<short-description>`. Use lowercase letters, digits, `.`, `_`, `-` only.
+
+| type | When |
+| --- | --- |
+| `feat` | Feature issue |
+| `fix` | Bug issue |
+| `refactor` | Task with the `refactor` label (same behavior, new structure) |
+| `docs` | Task with the `documentation` label (no number if there is no issue) |
+| `task` | Any other Task (config, infra, observability) |
+| `chore` | Small maintenance without an issue (dependencies, config files) |
+
+The PR check `Branch name` enforces this pattern:
+
+```
+^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$
+```
+
 ## Documentation
 
 - **[ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Detailed system architecture and design
