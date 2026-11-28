@@ -2,20 +2,14 @@
 
 import logging
 import sys
-from functools import partial
 from pathlib import Path
 
 # Add server to path (main.py is at server/adapter/inbound/worker/main.py)
 sys.path.insert(0, str(Path(__file__).parents[3]))
 
 from adapter.inbound.worker.processor import run_worker_loop
-from adapter.outbound.crew.article_generator import CrewAIArticleGenerator
-from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
-from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
-from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
-from adapter.outbound.redis_job_queue import RedisJobQueueAdapter
-from services.article_generation_service import generate_article
+from bootstrap.worker import bootstrap_worker
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -34,27 +28,12 @@ def main():
         if client is None:
             logger.error("Cannot start worker: MongoDB connection failed")
             sys.exit(1)
-        db = client[DATABASE_NAME]
-        repo = MongoArticleRepository(db)
-        token_usage_repo = MongoTokenUsageRepository(db)
-        vocab_repo = MongoVocabularyRepository(db)
-
-        # Job queue and article generator via ports
-        job_queue = RedisJobQueueAdapter()
-        if not job_queue.ping():
+        worker = bootstrap_worker(client[DATABASE_NAME])
+        if not worker.job_queue.ping():
             logger.error("Cannot start worker: Redis connection failed")
             sys.exit(1)
 
-        generator = CrewAIArticleGenerator(job_queue)
-        generate = partial(
-            generate_article,
-            generator=generator,
-            repo=repo,
-            token_usage_repo=token_usage_repo,
-            vocab=vocab_repo,
-        )
-
-        run_worker_loop(repo, job_queue, generate)
+        run_worker_loop(worker.repo, worker.job_queue, worker.generation)
     except KeyboardInterrupt:
         logger.info("Worker stopped")
     except Exception:

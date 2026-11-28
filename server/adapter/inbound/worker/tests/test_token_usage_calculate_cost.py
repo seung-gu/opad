@@ -1,7 +1,7 @@
 """Unit tests for token_usage module agent usage tracking.
 
 Tests for:
-- track_agent_usage() function with agent usage data
+- TokenUsageService.track_agent_usage() with agent usage data
 - Edge cases: unknown models, zero tokens, empty agent lists
 - Error handling and non-fatal exceptions
 """
@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from domain.model.token_usage import LLMCallResult
-from services.token_usage_service import track_agent_usage
+from services.token_usage_service import TokenUsageService
 
 
 class TestTrackAgentUsage(unittest.TestCase):
@@ -39,8 +39,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -99,8 +98,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -155,8 +153,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -174,8 +171,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -205,8 +201,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 None,
@@ -243,8 +238,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -272,8 +266,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -294,8 +287,7 @@ class TestTrackAgentUsage(unittest.TestCase):
         """Test that exceptions during save are logged as warning (non-fatal)."""
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 None,  # Will cause TypeError when iterating
                 self.user_id,
                 self.article_id,
@@ -329,8 +321,7 @@ class TestTrackAgentUsage(unittest.TestCase):
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
             mock_repo.save.side_effect = ValueError("DB error")
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -368,8 +359,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -428,8 +418,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -458,8 +447,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -487,8 +475,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -535,8 +522,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -570,8 +556,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -598,8 +583,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -626,8 +610,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -668,8 +651,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger") as mock_logger:
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -705,8 +687,7 @@ class TestTrackAgentUsage(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 self.user_id,
                 self.article_id,
@@ -737,8 +718,7 @@ class TestEstimateCostIntegration(unittest.TestCase):
 
         with patch("services.token_usage_service.logger"):
             mock_repo = MagicMock()
-            track_agent_usage(
-                mock_repo,
+            TokenUsageService(mock_repo).track_agent_usage(
                 agent_usage,
                 "user-123",
                 "article-456",

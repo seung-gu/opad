@@ -6,12 +6,11 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 
-from adapter.inbound.api.dependencies import get_user_repo
+from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_services
 from adapter.inbound.api.models import UserResponse
 from adapter.inbound.api.security import create_access_token, get_current_user_required
 from domain.model.errors import DomainError, DuplicateError, ValidationError
-from port.outbound.repository.user import UserRepository
-from services import auth_service
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +40,10 @@ class AuthResponse(BaseModel):
 
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-async def register(request: RegisterRequest, repo: UserRepository = Depends(get_user_repo)):
+async def register(request: RegisterRequest, services: ApiServices = Depends(get_services)):
     """Register a new user."""
     try:
-        user = auth_service.register(repo, request.email, request.password, request.name)
+        user = services.auth.register(request.email, request.password, request.name)
     except DuplicateError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except ValidationError as e:
@@ -60,10 +59,10 @@ async def register(request: RegisterRequest, repo: UserRepository = Depends(get_
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(request: LoginRequest, repo: UserRepository = Depends(get_user_repo)):
+async def login(request: LoginRequest, services: ApiServices = Depends(get_services)):
     """Login user and return JWT token."""
     try:
-        user = auth_service.authenticate(repo, request.email, request.password)
+        user = services.auth.authenticate(request.email, request.password)
     except ValidationError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 

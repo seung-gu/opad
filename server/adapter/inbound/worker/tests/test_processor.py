@@ -3,7 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
@@ -15,8 +15,16 @@ from adapter.outbound.fake.job_queue import FakeJobQueueAdapter
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import QueueUnavailableError
 from domain.model.job import JobContext
+from port.inbound.article_generation import ArticleGenerationServicePort
 
 TEST_INPUTS = ArticleInputs(language="German", level="B2", length="500", topic="AI")
+
+
+def _generation(generate_article: MagicMock) -> ArticleGenerationServicePort:
+    """A fake generation service that fails if the code calls it in a way the port does not allow."""
+    service = create_autospec(ArticleGenerationServicePort, instance=True)
+    service.generate_article.side_effect = generate_article
+    return service
 
 
 class TestWorkerErrorHandling(unittest.TestCase):
@@ -45,8 +53,8 @@ class TestWorkerErrorHandling(unittest.TestCase):
         self.repo.save(article)
 
     def test_missing_generate_fails_job(self):
-        """Test that missing generate function fails the job."""
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=None)
+        """Test that a missing generation service fails the job."""
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=None)
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -62,7 +70,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
             inputs=self.ctx.inputs,
         )
 
-        result = process_job(ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -76,7 +84,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
             )
         )
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -87,7 +95,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
         """Test timeout error handling."""
         mock_generate = MagicMock(side_effect=Exception("Request timeout after 30 seconds"))
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -98,7 +106,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
         """Test rate limit error handling."""
         mock_generate = MagicMock(side_effect=Exception("Rate limit exceeded. Status code: 429"))
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -109,7 +117,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
         """Test generic error handling."""
         mock_generate = MagicMock(side_effect=ValueError("Some unexpected error"))
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -120,7 +128,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
         """Test successful job processing."""
         mock_generate = MagicMock(return_value=True)
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertTrue(result)
         status = self.job_queue.get_status("test-job")
@@ -131,7 +139,7 @@ class TestWorkerErrorHandling(unittest.TestCase):
         """Test that generate returning False fails the job."""
         mock_generate = MagicMock(return_value=False)
 
-        result = process_job(self.ctx, self.repo, self.job_queue, generate=mock_generate)
+        result = process_job(self.ctx, self.repo, self.job_queue, generation=_generation(mock_generate))
 
         self.assertFalse(result)
         status = self.job_queue.get_status("test-job")
@@ -143,7 +151,7 @@ class TestWorkerLoopQueueOutage(unittest.TestCase):
 
     def setUp(self):
         self.repo = FakeArticleRepository()
-        self.generate = MagicMock(return_value=True)
+        self.generation = _generation(MagicMock(return_value=True))
         patcher = patch.multiple(processor, RETRY_DELAY=0, MAX_QUEUE_FAILURES=3)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -154,7 +162,7 @@ class TestWorkerLoopQueueOutage(unittest.TestCase):
         job_queue.dequeue.side_effect = QueueUnavailableError("Redis client unavailable")
 
         with self.assertRaises(SystemExit) as cm:
-            processor.run_worker_loop(self.repo, job_queue, self.generate)
+            processor.run_worker_loop(self.repo, job_queue, self.generation)
 
         self.assertEqual(cm.exception.code, 1)
         self.assertEqual(job_queue.dequeue.call_count, 3)
@@ -171,7 +179,7 @@ class TestWorkerLoopQueueOutage(unittest.TestCase):
             KeyboardInterrupt,  # stop the loop
         ]
 
-        processor.run_worker_loop(self.repo, job_queue, self.generate)
+        processor.run_worker_loop(self.repo, job_queue, self.generation)
 
         # 5 failures total, but never 3 in a row -> no exit.
         self.assertEqual(job_queue.dequeue.call_count, 6)
@@ -182,7 +190,7 @@ class TestWorkerLoopQueueOutage(unittest.TestCase):
         job_queue.dequeue.side_effect = [None, None, None, KeyboardInterrupt]
 
         with patch.object(processor.time, "sleep") as mock_sleep:
-            processor.run_worker_loop(self.repo, job_queue, self.generate)
+            processor.run_worker_loop(self.repo, job_queue, self.generation)
 
         mock_sleep.assert_not_called()
         job_queue.dequeue.assert_called_with(timeout=processor.DEQUEUE_TIMEOUT)

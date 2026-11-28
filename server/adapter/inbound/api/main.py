@@ -24,6 +24,7 @@ sys.path.insert(0, str(_src_path))
 from adapter.inbound.api.routes import articles, auth, dictionary, health, jobs, stats, usage, vocabulary
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
+from bootstrap.api import get_nlp, shared_job_queue
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -53,11 +54,12 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning("MongoDB unavailable, skipping index creation")
 
+    # Startup: create the one-per-process Redis queue before requests can race to create it
+    shared_job_queue()
+
     # Startup: preload Stanza German pipeline (~349MB)
     try:
-        from adapter.inbound.api.dependencies import get_nlp_port
-
-        adapter = get_nlp_port()
+        adapter = get_nlp()
         if hasattr(adapter, "preload"):
             adapter.preload()
     except Exception as e:

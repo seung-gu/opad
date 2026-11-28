@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 
-from adapter.inbound.api.dependencies import get_article_repo
+from adapter.inbound.api.dependencies import get_article_repo, get_services
 from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 
 
@@ -91,3 +91,28 @@ class TestGetArticleRepo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGetServices(unittest.TestCase):
+    """get_services() builds the services per request, so a down MongoDB is a 503 for that request."""
+
+    @patch("adapter.inbound.api.dependencies.get_mongodb_client")
+    def test_raises_503_when_mongodb_unavailable(self, mock_get_client):
+        mock_get_client.return_value = None
+
+        with self.assertRaises(HTTPException) as context:
+            get_services()
+
+        self.assertEqual(context.exception.status_code, 503)
+        self.assertEqual(context.exception.detail, "Database unavailable")
+
+    @patch("adapter.inbound.api.dependencies.get_mongodb_client")
+    def test_builds_services_on_the_database(self, mock_get_client):
+        mock_db = MagicMock()
+        mock_get_client.return_value.__getitem__.return_value = mock_db
+
+        with patch("adapter.inbound.api.dependencies.bootstrap_api") as mock_bootstrap:
+            services = get_services()
+
+        mock_bootstrap.assert_called_once_with(mock_db)
+        self.assertIs(services, mock_bootstrap.return_value)

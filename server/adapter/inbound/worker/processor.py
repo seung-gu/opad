@@ -1,7 +1,7 @@
 """Job processor - Worker service core logic.
 
 Architecture:
-    JobQueuePort -> dequeue() -> process_job() -> generate_article() -> ArticleRepository
+    JobQueuePort -> dequeue() -> process_job() -> ArticleGenerationServicePort -> ArticleRepository
                                       |
                               JobQueuePort.update_status()
 """
@@ -9,11 +9,11 @@ Architecture:
 import logging
 import sys
 import time
-from collections.abc import Callable
 
 from domain.model.article import ArticleStatus
 from domain.model.errors import QueueUnavailableError
 from domain.model.job import JobContext
+from port.inbound.article_generation import ArticleGenerationServicePort
 from port.outbound.job_queue import JobQueuePort
 from port.outbound.repository.article import ArticleRepository
 
@@ -44,7 +44,7 @@ def process_job(
     ctx: JobContext,
     repo: ArticleRepository,
     job_queue: JobQueuePort,
-    generate: Callable[..., bool] | None = None,
+    generation: ArticleGenerationServicePort | None = None,
 ) -> bool:
     """Process a single job from the queue."""
 
@@ -57,8 +57,8 @@ def process_job(
     job_queue.update_status(ctx.job_id, "running", 0, "Starting article generation...", article_id=ctx.article_id)
 
     try:
-        if not generate:
-            mark_failed("Internal configuration error", "generate function is None")
+        if not generation:
+            mark_failed("Internal configuration error", "generation service is None")
             return False
 
         article = repo.get_by_id(ctx.article_id) if ctx.article_id else None
@@ -66,7 +66,9 @@ def process_job(
             mark_failed("Article not found", f"Article {ctx.article_id} not found in database")
             return False
 
-        success = generate(article=article, user_id=ctx.user_id, inputs=ctx.inputs, job_id=ctx.job_id)
+        success = generation.generate_article(
+            article=article, user_id=ctx.user_id, inputs=ctx.inputs, job_id=ctx.job_id
+        )
 
         if success:
             job_queue.update_status(
@@ -87,7 +89,7 @@ def process_job(
 def run_worker_loop(
     repo: ArticleRepository,
     job_queue: JobQueuePort,
-    generate: Callable[..., bool],
+    generation: ArticleGenerationServicePort,
 ):
     """Main worker loop - continuously processes jobs from queue."""
     logger.info("Worker started, waiting for jobs...")
@@ -100,7 +102,7 @@ def run_worker_loop(
 
             if ctx:
                 logger.info("Received job", extra=ctx.log_extra)
-                process_job(ctx, repo, job_queue, generate)
+                process_job(ctx, repo, job_queue, generation)
             # Empty queue: BLPOP already waited, so loop straight back around.
 
         except KeyboardInterrupt:

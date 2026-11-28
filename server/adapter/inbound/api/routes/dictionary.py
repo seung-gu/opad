@@ -1,7 +1,7 @@
 """Dictionary API routes for word definitions.
 
 This module handles HTTP concerns for dictionary search.
-Business logic is delegated to dictionary_service module functions.
+Business logic is delegated to the dictionary service.
 
 Endpoints:
 - POST /dictionary/search: Search for word definition and lemma from sentence context
@@ -11,18 +11,15 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from adapter.inbound.api.dependencies import get_dictionary_port, get_llm_port, get_nlp_port, get_token_usage_repo
+from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_services
 from adapter.inbound.api.models import (
     SearchRequest,
     SearchResponse,
     UserResponse,
 )
 from adapter.inbound.api.security import get_current_user_required
-from port.outbound.dictionary import DictionaryPort
-from port.outbound.llm import LLMAuthError, LLMError, LLMPort, LLMRateLimitError, LLMTimeoutError
-from port.outbound.nlp import NLPPort
-from port.outbound.repository.token_usage import TokenUsageRepository as TokenUsageRepo
-from services import dictionary_service
+from port.outbound.llm import LLMAuthError, LLMError, LLMRateLimitError, LLMTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +30,7 @@ router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryPort = Depends(get_dictionary_port),
-    llm: LLMPort = Depends(get_llm_port),
-    nlp: NLPPort = Depends(get_nlp_port),
-    token_usage_repo: TokenUsageRepo = Depends(get_token_usage_repo),
+    services: ApiServices = Depends(get_services),
 ):
     """Search for word definition and lemma using hybrid approach.
 
@@ -49,14 +43,10 @@ async def search_word(
     Requires authentication to prevent API abuse.
     """
     try:
-        result = await dictionary_service.lookup(
+        result = await services.dictionary.lookup(
             word=request.word,
             sentence=request.sentence,
             language=request.language,
-            dictionary=dictionary,
-            llm=llm,
-            nlp=nlp,
-            token_usage_repo=token_usage_repo,
             user_id=current_user.id,
             article_id=request.article_id,
         )

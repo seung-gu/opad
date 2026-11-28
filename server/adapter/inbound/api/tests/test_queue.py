@@ -5,7 +5,7 @@ import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
@@ -20,6 +20,7 @@ from adapter.outbound.redis_job_queue import QUEUE_NAME, RedisJobQueueAdapter
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import QueueUnavailableError
 from domain.model.job import JobContext
+from port.inbound.article_generation import ArticleGenerationServicePort
 
 TEST_INPUTS = ArticleInputs(language="German", level="B2", length="500", topic="AI")
 
@@ -86,9 +87,10 @@ class TestQueueBasics(unittest.TestCase):
             inputs=TEST_INPUTS,
         )
 
-        mock_generate = MagicMock(return_value=True)
+        generation = create_autospec(ArticleGenerationServicePort, instance=True)
+        generation.generate_article.return_value = True
 
-        result = process_job(ctx, repo, job_queue, generate=mock_generate)
+        result = process_job(ctx, repo, job_queue, generation=generation)
 
         self.assertTrue(result)
         status = job_queue.get_status("e2e-test-job")
