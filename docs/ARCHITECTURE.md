@@ -627,6 +627,7 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, writing)`) with two read-only tools, `get_writing_guide` and `find_known_words`. It takes inbound ports only. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#218 agents, #181 login). Not wired into a process yet
 - `adapter/outbound/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
 - `adapter/outbound/mongodb/stats.py`: Database statistics for `/stats` endpoint
 - `adapter/outbound/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
@@ -1387,9 +1388,11 @@ opad/
 │   │   │   │   ├── models.py           # Pydantic 모델 (Article, Job)
 │   │   │   │   ├── security.py         # JWT auth dependencies
 │   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary
-│   │   │   └── worker/                 # Worker 서비스 (Python)
-│   │   │       ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
-│   │   │       └── processor.py        # Job 처리 로직
+│   │   │   ├── worker/                 # Worker 서비스 (Python)
+│   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
+│   │   │   │   └── processor.py        # Job 처리 로직
+│   │   │   └── mcp/                    # MCP 서버 (fastmcp)
+│   │   │       └── server.py           # create_server(vocabulary, writing): get_writing_guide, find_known_words
 │   │   └── outbound/
 │   │       ├── mongodb/                # connection, Mongo*Repository, indexes, stats
 │   │       ├── redis_job_queue.py      # RedisJobQueueAdapter (JobQueuePort)
