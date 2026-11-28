@@ -1,6 +1,6 @@
 name: CI
 
-# Runs the same checks as .pre-commit-config.yaml, for commits made without the hook.
+# PR checks. ruff and API types repeat .pre-commit-config.yaml for commits made without the hook.
 on:
   pull_request:
   push:
@@ -27,6 +27,21 @@ jobs:
           enable-cache: true
       - run: uv run --locked --only-dev ruff check .
       - run: uv run --locked --only-dev ruff format --check .
+
+  pytest:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JWT_SECRET_KEY: ci-only # security.py requires it at import
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+      # Tests import both api (fastapi, jose, bcrypt) and worker (crewai, trafilatura) code.
+      - run: uv sync --locked --extra api --extra worker
+      - run: uv run --locked pytest server -q
 
   api-types:
     name: API types up to date
@@ -70,3 +85,16 @@ jobs:
             echo "::error::브랜치 이름이 규칙에 맞지 않음: $BRANCH (예: refactor/225-inbound-ports, 티켓 없는 유지보수는 chore/bump-deps, 문서는 docs/setup-guide)"
             exit 1
           fi
+
+  all-checks: # the only check the ruleset requires; add new jobs to needs
+    name: all-checks
+    if: always()
+    needs: [ruff, pytest, api-types, branch-name]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any required job failed
+        if: |
+          contains(needs.*.result, 'failure') ||
+          contains(needs.*.result, 'cancelled')
+        run: exit 1
