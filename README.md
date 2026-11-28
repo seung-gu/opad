@@ -226,6 +226,11 @@ The PR check `Branch name` enforces this pattern:
 ^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$
 ```
 
+Two more PR checks keep history readable:
+
+- `No merge commits`: a PR branch must not contain merge commits. Bring in `dev` with `git rebase origin/dev` and a force push (or "Update with rebase"), not with a merge.
+- `main` only takes the release PR from `dev`. A PR to `main` from any other branch fails `Branch name`.
+
 ## Documentation
 
 - **[ARCHITECTURE.md](./docs/ARCHITECTURE.md)**: Detailed system architecture and design
