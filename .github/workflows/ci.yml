@@ -54,3 +54,19 @@ jobs:
             echo "::error::openapi.json or api.generated.ts is stale. Run: pnpm export:openapi && pnpm generate:types, then commit both."
             exit 1
           fi
+
+  branch-name:
+    name: Branch name
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check branch name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          pattern='^(feat|fix|refactor|task)/[0-9]+-[a-z0-9._-]+$|^(docs|chore)/[a-z0-9._-]+$'
+          if ! printf '%s' "$BRANCH" | grep -Eq "$pattern"; then
+            echo "::error::브랜치 이름이 규칙에 맞지 않음: $BRANCH (예: refactor/225-inbound-ports, 티켓 없는 유지보수는 chore/bump-deps, 문서는 docs/setup-guide)"
+            exit 1
+          fi
