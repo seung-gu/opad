@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Literal
 
+from pydantic import BaseModel, ConfigDict
+
 from domain.model.cefr import Level
 
 if TYPE_CHECKING:
@@ -38,9 +40,10 @@ class ArticleInputs:
 # ── Value Objects ────────────────────────────────────────
 
 
-@dataclass(frozen=True)
-class SourceInfo:
+class SourceInfo(BaseModel):
     """Source metadata from the original news article."""
+
+    model_config = ConfigDict(frozen=True)
 
     title: str
     source_name: str
@@ -49,9 +52,10 @@ class SourceInfo:
     publication_date: str | None = None
 
 
-@dataclass(frozen=True)
-class EditRecord:
+class EditRecord(BaseModel):
     """Record of a sentence edited during the review process."""
+
+    model_config = ConfigDict(frozen=True)
 
     original: str
     replaced: str
