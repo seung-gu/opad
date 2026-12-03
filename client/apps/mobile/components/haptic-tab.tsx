@@ -4,6 +4,8 @@ import { Tabs } from 'expo-router';
 import { ComponentProps } from 'react';
 import { Platform } from 'react-native';
 
+// Infer tabBarButton props directly from Tabs.Screen to avoid RN 0.88 ColorValue (nullable)
+// type mismatches between expo-router's bundled bottom-tabs and @react-navigation/bottom-tabs.
 type TabScreenOptions = Exclude<
   ComponentProps<typeof Tabs.Screen>['options'],
   Function | undefined
