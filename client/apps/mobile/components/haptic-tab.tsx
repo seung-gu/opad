@@ -26,8 +26,9 @@ export function HapticTab({ pressColor, hoverEffect, ...props }: HapticTabProps)
           : undefined
       }
       onPressIn={(ev) => {
-        if (Platform.OS === 'ios') {
+        if (process.env.EXPO_OS === 'ios') {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          console.log('EXPO_OS:', process.env.EXPO_OS);
         }
         props.onPressIn?.(ev);
       }}
