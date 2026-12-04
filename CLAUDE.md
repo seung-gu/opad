@@ -87,7 +87,7 @@ uv pip install -e ".[api,worker]"
 
 # Docker (service-specific)
 # Dockerfile.api:  pip install -e ".[api]"
-# Dockerfile.worker: pip install -e ".[worker]"
+# Dockerfile.worker: uv sync --locked --extra worker   (installs exactly what uv.lock holds)
 ```
 
 ### Python Commands

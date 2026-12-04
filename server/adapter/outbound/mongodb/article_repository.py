@@ -90,8 +90,8 @@ class MongoArticleRepository:
                 "job_id": article.job_id,
                 "content": article.content,
                 "started_at": article.started_at,
-                "source": asdict(article.source) if article.source else None,
-                "edit_history": [asdict(r) for r in article.edit_history],
+                "source": article.source.model_dump() if article.source else None,
+                "edit_history": [r.model_dump() for r in article.edit_history],
             }
 
             self.collection.update_one(

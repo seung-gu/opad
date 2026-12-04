@@ -345,7 +345,7 @@ A legend box at the bottom of the diagram summarizes the three edge categories.
 
 ### Domain Models (`server/domain/model/`)
 
-All domain models are plain Python dataclasses with no database dependencies.
+Domain models have no database dependencies. Most are plain Python dataclasses; `NewsArticle`, `CheckResult`, `SourceInfo` and `EditRecord` are pydantic `BaseModel`s, and the rest follow in #235.
 
 #### Article (`domain/model/article.py`)
 
@@ -354,7 +354,7 @@ Rich Domain Model with factory (`create()`), state transitions (`complete()`, `f
 - **`Article`** — Mutable entity representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`.
 - **`ArticleStatus`** — Enum (`RUNNING`, `COMPLETED`, `FAILED`, `DELETED`). Extends `str` for JSON serialization.
 - **`ArticleInputs`** — Frozen value object holding generation parameters (`language`, `level`, `length`, `topic`, `start`). `start` is the step the article starts at (`find`, `rewrite` or `publish`), `find` by default. Only `language` is required, since an article that starts at `rewrite` or `publish` has no topic.
-- **`SourceInfo`**, **`EditRecord`** — Frozen value objects preserving article provenance from CrewAI output.
+- **`SourceInfo`**, **`EditRecord`** — Frozen value objects (pydantic `BaseModel`) for where an article came from and which sentences the review changed.
 - **`GenerationResult`** — Framework-agnostic DTO returned by `ArticleGeneratorPort`, decoupling CrewAI output from domain. `agent_usage` is typed as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter converts raw framework data to domain objects (including cost calculation via `litellm.cost_per_token()`) before returning.
 - **`Articles`** — Collection wrapper for paginated results (replaces raw `tuple[list, int]`).
 
