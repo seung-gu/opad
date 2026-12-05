@@ -36,14 +36,14 @@ def create_server(vocabulary: VocabularyServicePort, guide: GuideServicePort) ->
         ],
         language: Language,
         level: TargetLevel = None,
-        length: Annotated[str | None, Field(description="Target length in words, e.g. 300")] = None,
+        length: Annotated[int | str | None, Field(description="Target length in words, e.g. 300")] = None,
     ) -> str:
         """Return the rules for one stage of writing an article, as a list of instructions.
 
         Call it before you work on the article, with the stage you are doing, and follow every
         rule it returns.
         """
-        return guide.get_guide(stage, language, level, length)
+        return guide.get_guide(stage, language, level, None if length is None else str(length))
 
     @mcp.tool(annotations=READ_ONLY)
     def find_known_words(language: Language, ctx: Context, level: TargetLevel = None) -> list[str]:

@@ -105,3 +105,20 @@ def test_the_guide_for_another_stage_does_not_count(server):
     )
 
     assert 'stage "rewrite"' in retry_prompts(result)[0]
+
+
+def test_a_guide_call_sent_together_with_the_article_does_not_count(server):
+    # The model never saw the guide: it asked for it and handed in the article in the same response.
+    _, result = _run(
+        server, [GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})], GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
+    )
+
+    assert 'Call get_guide with stage "rewrite" first' in retry_prompts(result)[0]
+
+
+def test_a_guide_call_that_failed_does_not_count(server):
+    bad_call = ("get_guide", {"stage": "rewrite", "language": "German", "level": "b1"})  # not a CEFR level
+    _, result = _run(server, bad_call, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
+
+    assert any('Call get_guide with stage "rewrite" first' in prompt for prompt in retry_prompts(result))
+    assert result.output == REWRITTEN

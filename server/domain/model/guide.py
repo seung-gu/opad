@@ -120,8 +120,14 @@ _QUOTE = re.compile(r'"([^"\n]+)"|“([^”\n]+)”|„([^“”\n]+)[“”]|«
 _ELLIPSIS = re.compile(r"\.\.\.|…|\[…\]|\[\.\.\.\]")
 
 
+# Characters a writer may swap for a look-alike without changing a quote: curly and straight
+# apostrophes, typographic and plain dashes.
+_SAME = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "´": "'", "`": "'", "–": "-", "—": "-", "‑": "-"})
+
+
 def _squash(text: str) -> str:
-    return " ".join(text.split())
+    """Whitespace and look-alike characters made the same, so a quote is compared by its words."""
+    return " ".join(text.translate(_SAME).split())
 
 
 def _formatting(text: str, article: Article, value: float | None) -> str | None:
@@ -166,7 +172,7 @@ def _quotes(text: str, article: Article, value: float | None) -> str | None:
 def _target(article: Article) -> int | None:
     """The requested length, but no more than the text before: a short article is not padded."""
     requested = article.inputs.length
-    if not (requested and requested.isdigit()):
+    if not (requested and requested.isdecimal()):
         return None
     before = len((article.content or "").split())
     return min(int(requested), before) if before else int(requested)
@@ -217,9 +223,10 @@ GUIDE = Guide(
             stages=BOTH,
             guide="Aim for about {length} words. If the article you were given is shorter, keep it short. "
             "Do not pad it to reach the target length.",
-            check=_too_long,
-            value=0.25,
         ),
+        # Length is held to the target when the article is rewritten. Review only fixes errors, and a
+        # rewrite at the edge of the limit would leave it no room for a word more.
+        Rule(name="length_long", stages=REWRITE, check=_too_long, value=0.25),
         Rule(name="length_short", stages=BOTH, check=_too_short, severity="warning", value=0.25),
         Rule(
             name="facts",

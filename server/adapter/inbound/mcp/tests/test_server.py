@@ -85,6 +85,12 @@ def test_get_guide_for_each_stage(server):
     assert "Fix grammar errors" in review and "about" not in review
 
 
+def test_get_guide_takes_the_length_as_a_number(server):
+    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "length": 300})
+
+    assert "about 300 words" in guide
+
+
 def test_get_guide_rejects_an_unknown_stage(server):
     with pytest.raises(ToolError):
         _call(server, "get_guide", {"stage": "publish", "language": "German"})

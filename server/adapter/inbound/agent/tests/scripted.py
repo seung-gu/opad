@@ -9,7 +9,8 @@ OUTPUT = "<output>"  # stands for the agent's output tool, whose name the model 
 class Script:
     """A model that answers with the next step each time the agent calls it.
 
-    A step is a tool call ("get_writing_guide", {...}), an output (OUTPUT, {...}) or plain text.
+    A step is a tool call ("get_guide", {...}), an output (OUTPUT, {...}), plain text, or a list
+    of tool calls and outputs sent in one response.
     `tools` holds the tool names the model was offered.
     """
 
@@ -25,8 +26,10 @@ class Script:
         step = next(self._steps)
         if isinstance(step, str):
             return ModelResponse(parts=[TextPart(step)])
-        name, args = step
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name if name == OUTPUT else name, args)])
+        calls = step if isinstance(step, list) else [step]
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name if name == OUTPUT else name, args) for name, args in calls]
+        )
 
 
 def retry_prompts(result) -> list[str]:

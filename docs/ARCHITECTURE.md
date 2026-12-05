@@ -394,7 +394,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 - **`Rule`** — One rule as data: `name`, `stages` (`rewrite`, `review`), `guide` (the sentence a writer is given, a template over `{language}`, `{level}`, `{level_note}`, `{length}`), `check` (a function, when code can verify the rule), `severity` (`issue` sends the text back to its writer, `warning` is only reported) and `value` (the rule's threshold).
 - **`Guide`** — The list of rules (`GUIDE`). `text(stage, language, level, length)` builds one stage's guide, leaving out rules whose template needs a value the request lacks. `check(stage, text, article)` runs that stage's checks on text about to replace `article.content`; since the content is still the text before, checks compare against it.
 - **`CheckResult`** — Frozen result of a check: `issues`, `warnings`, and `ok` when there are no issues.
-- Checked by code: formatting (bold, italics, backticks) and vocabulary-list sections block; a quote of four or more words that is not word for word in the text before blocks; the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks, more than 25% under it warns.
+- Checked by code: formatting (bold, italics, backticks) and vocabulary-list sections block; a quote of four or more words that is not word for word in the text before blocks; the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks at rewrite (review only fixes errors and is not held to it), more than 25% under it warns. Quotes are compared with curly and straight apostrophes and dashes made the same.
 
 #### Domain Errors (`domain/model/errors.py`)
 
@@ -636,7 +636,7 @@ All database entities and external services use hexagonal architecture. Persiste
 - `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI rewriter and reviewer (#257; the find-and-pick agent follows in #218). Each runs on the `Article`: the message is `article.model_dump_json(include={"inputs", "content"})`, `deps` is the `Article`, and the answer is a tool output (`ToolOutput(str)`) that the caller writes back to `article.content`. Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
   - `rewriter.py`: rewrites `content`. Gets `get_guide` and `find_known_words`, and sends the article's `user_id` in `_meta`
   - `reviewer.py`: reviews `content` (the rewrite) for language only and returns the final text. Gets `get_guide` only
-  - Each agent has its own output check: the answer is sent back, up to five times, if the agent did not call `get_guide` for its stage or `Guide.check()` finds issues
+  - Each agent has its own output check: the answer is sent back, up to five times, if `get_guide` for its stage had not come back to the agent before the answer (a failed call, or one sent with the answer, does not count) or `Guide.check()` finds issues. Warnings are logged
   - `usage.py`: a run's usage as `LLMCallResult`
 - `adapter/outbound/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
 - `adapter/outbound/mongodb/stats.py`: Database statistics for `/stats` endpoint

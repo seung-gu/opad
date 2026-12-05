@@ -137,6 +137,12 @@ def test_a_changed_quote_is_blocked():
     assert len(result.issues) == 1 and "not word for word" in result.issues[0]
 
 
+def test_a_quote_with_look_alike_apostrophes_or_dashes_passes():
+    before = "Elle dit : « C’est une décision très importante – pour nous tous. »"
+    text = "Elle dit : « C'est une décision très importante - pour nous tous. »"
+    assert _check(text, content=before).ok
+
+
 def test_a_short_quoted_term_is_not_checked():
     assert _check("Man nennt das „15-Minuten-Stadt“.").ok
 
@@ -170,6 +176,15 @@ def test_a_short_text_before_lowers_the_target_so_it_is_not_padded():
     assert _check("wort " * 278, length="300", content=short_before).issues == [
         "The text has 278 words, more than the target of about 150. Shorten it."
     ]
+
+
+def test_review_is_not_held_to_the_length_limit():
+    rewrite_at_the_edge = "wort " * 375
+    assert _check("wort " * 377, stage="review", length="300", content=rewrite_at_the_edge).ok
+
+
+def test_a_length_that_is_not_a_plain_number_is_no_length():
+    assert _check("wort " * 5, length="²").ok
 
 
 def test_no_length_means_no_length_check():
