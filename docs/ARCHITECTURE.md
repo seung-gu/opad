@@ -633,10 +633,10 @@ All database entities and external services use hexagonal architecture. Persiste
 
 **Additional components:**
 - `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, guide)`) with two read-only tools, `get_guide(stage, ...)` and `find_known_words`. It takes inbound ports only. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#257 agents, #181 login). Not wired into a process yet
-- `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI rewriter and reviewer (#257; the find-and-pick agent follows in #218). Each runs on the `Article`: the message is `article.model_dump_json(include={"inputs", "content"})`, `deps` is the `Article`, and the answer is a tool output (`ToolOutput(str)`) that the caller writes back to `article.content`. Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
-  - `rewriter.py`: rewrites `content`. Gets `get_guide` and `find_known_words`, and sends the article's `user_id` in `_meta`
-  - `reviewer.py`: reviews `content` (the rewrite) for language only and returns the final text. Gets `get_guide` only
-  - Each agent has its own output check: the answer is sent back, up to five times, if `get_guide` for its stage had not come back to the agent before the answer (a failed call, or one sent with the answer, does not count) or `Guide.check()` finds issues. Warnings are logged
+- `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI rewriter and reviewer (#257; the find-and-pick agent follows in #218). Both are an `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` (a tool output, `ToolOutput(str)`) the caller writes back to `article.content`. Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
+  - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
+  - `reviewer.py`: `ReviewerAgent` reviews `content` (the rewrite) for language only and returns the final text. Tool: `get_guide`. Checks with `Guide.check("review", ...)`
+  - `base.py`: `BaseAgent`, an abstract class with what every agent does the same way: build the pydantic-ai agent, `run(article)`, and accept an answer only if `get_guide` for its stage had come back to the model before it (a failed call, or one sent with the answer, does not count) and its checks pass; otherwise send it back, up to five times. Warnings are logged. A subclass sets `stage` and `instructions` and implements `toolsets()`, `output_type()` and `check()`
   - `usage.py`: a run's usage as `LLMCallResult`
 - `adapter/outbound/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
 - `adapter/outbound/mongodb/stats.py`: Database statistics for `/stats` endpoint
@@ -1395,6 +1395,7 @@ opad/
 │   │   │   ├── mcp/                    # MCP 서버 (fastmcp)
 │   │   │   │   └── server.py           # create_server(vocabulary, guide): get_guide, find_known_words
 │   │   │   └── agent/                  # pydantic-ai 에이전트 (워커 연결은 #173)
+│   │   │       ├── base.py             # BaseAgent (추상): 생성, run(article), 가이드 확인과 돌려보내기
 │   │   │       ├── rewriter.py         # RewriterAgent: Article.content → 재작성본
 │   │   │       ├── reviewer.py         # ReviewerAgent: 재작성본 → 최종본
 │   │   │       └── usage.py            # run usage → LLMCallResult

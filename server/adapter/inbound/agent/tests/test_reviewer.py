@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pytest
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 
-from adapter.inbound.agent.reviewer import create_reviewer_agent
+from adapter.inbound.agent.reviewer import ReviewerAgent
 from adapter.inbound.agent.tests.scripted import OUTPUT, Script, retry_prompts
 from adapter.inbound.mcp.server import create_server
 from domain.model.article import Article, ArticleInputs, ArticleStatus
@@ -34,10 +34,9 @@ def _run(*steps):
         updated_at=NOW,
         content=REWRITTEN,
     )
-    agent = create_reviewer_agent("test", create_server(VocabularyService(None), GuideService()), GuideService())
-    result = asyncio.run(
-        agent.run(article.model_dump_json(include={"inputs", "content"}), model=script.model, deps=article)
-    )
+    reviewer = ReviewerAgent("test", create_server(VocabularyService(None), GuideService()), GuideService())
+    with reviewer.agent.override(model=script.model):
+        result = asyncio.run(reviewer.run(article))
     return script, result
 
 

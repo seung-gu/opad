@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from adapter.inbound.agent.rewriter import create_rewriter_agent
+from adapter.inbound.agent.rewriter import RewriterAgent
 from adapter.inbound.agent.tests.scripted import OUTPUT, Script, retry_prompts, tool_returns
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
@@ -57,10 +57,9 @@ def server():
 def _run(server, *steps, user_id: str | None = "u1"):
     script = Script(*steps)
     article = _article(user_id)
-    agent = create_rewriter_agent("test", server, GuideService())
-    result = asyncio.run(
-        agent.run(article.model_dump_json(include={"inputs", "content"}), model=script.model, deps=article)
-    )
+    rewriter = RewriterAgent("test", server, GuideService())
+    with rewriter.agent.override(model=script.model):
+        result = asyncio.run(rewriter.run(article))
     return script, result
 
 
