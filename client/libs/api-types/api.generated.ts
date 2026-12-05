@@ -433,8 +433,11 @@ export interface components {
             language: string;
             /** Length */
             length: string;
-            /** Level */
-            level: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
             /** @description Article status */
             status: components["schemas"]["ArticleStatus"];
             /** Topic */
@@ -511,8 +514,11 @@ export interface components {
             language: string;
             /** Length */
             length: string;
-            /** Level */
-            level: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
             /** Topic */
             topic: string;
         };

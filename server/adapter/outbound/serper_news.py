@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 import httpx
 import trafilatura
 
-from domain.model.news import NewsArticle
+from domain.model.article import SourceInfo
 
 SERPER_NEWS_URL = "https://google.serper.dev/news"
 TIMEOUT_SECONDS = 15.0
@@ -30,7 +30,7 @@ class SerperNewsSource:
         self._api_key = api_key
         self._transport = transport  # tests pass httpx.MockTransport
 
-    async def search(self, query: str, language_code: str) -> list[NewsArticle]:
+    async def search(self, query: str, language_code: str) -> list[SourceInfo]:
         async with httpx.AsyncClient(transport=self._transport, timeout=TIMEOUT_SECONDS) as client:
             response = await client.post(
                 SERPER_NEWS_URL,
@@ -40,16 +40,16 @@ class SerperNewsSource:
             response.raise_for_status()
 
         return [
-            NewsArticle(
+            SourceInfo(
                 title=item["title"],
-                url=item["link"],
                 source_name=item.get("source") or _host(item["link"]),
-                date=item.get("date"),
+                source_url=item["link"],
+                publication_date=item.get("date"),
             )
             for item in response.json().get("news", [])
         ]
 
-    async def fetch(self, url: str) -> NewsArticle:
+    async def fetch(self, url: str) -> tuple[SourceInfo, str]:
         try:
             async with httpx.AsyncClient(
                 transport=self._transport, timeout=TIMEOUT_SECONDS, follow_redirects=True, headers=FETCH_HEADERS
@@ -68,14 +68,14 @@ class SerperNewsSource:
         if doc is None or not doc.text:
             raise ValueError(f"Could not extract article text from {url}. Pick another article.")
 
-        return NewsArticle(
+        source = SourceInfo(
             title=doc.title or "",
-            url=url,
             source_name=doc.sitename or _host(url),
-            date=doc.date,
+            source_url=url,
             author=doc.author,
-            content=doc.text,
+            publication_date=doc.date,
         )
+        return source, doc.text
 
 
 def _host(url: str) -> str:

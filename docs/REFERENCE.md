@@ -316,7 +316,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 ```json
 {
   "language": "string",
-  "level": "string",
+  "level": "A1|A2|B1|B2|C1|C2",
   "length": "string",
   "topic": "string"
 }
@@ -333,6 +333,8 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
   "message": "Article generation started. Use job_id to track progress."
 }
 ```
+
+**Response** (422): `level` is not one of A1, A2, B1, B2, C1, C2.
 
 **Response** (409 - Duplicate):
 ```json
@@ -372,7 +374,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
     {
       "id": "uuid",
       "language": "string",
-      "level": "string",
+      "level": "A1|A2|B1|B2|C1|C2",
       "length": "string",
       "topic": "string",
       "status": "running|completed|failed|deleted",
@@ -381,7 +383,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
       "job_id": "uuid",
       "inputs": {
         "language": "string",
-        "level": "string",
+        "level": "A1|A2|B1|B2|C1|C2",
         "length": "string",
         "topic": "string"
       }
@@ -406,7 +408,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 {
   "id": "uuid",
   "language": "string",
-  "level": "string",
+  "level": "A1|A2|B1|B2|C1|C2",
   "length": "string",
   "topic": "string",
   "status": "running|completed|failed|deleted",
@@ -415,7 +417,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
   "job_id": "uuid",
   "inputs": {
     "language": "string",
-    "level": "string",
+    "level": "A1|A2|B1|B2|C1|C2",
     "length": "string",
     "topic": "string"
   }
@@ -1657,7 +1659,7 @@ class ArticleGenerationService(ArticleGenerationServicePort):
         """Generate article content and save to repository."""
         vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
         result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
-        article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
+        article.complete(content=result.content, source=result.source)
         self.repo.save(article)
         self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
         return True

@@ -14,8 +14,8 @@ from fastmcp.exceptions import ToolError
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.vocabulary import Vocabulary
+from services.guide_service import GuideService
 from services.vocabulary_service import VocabularyService
-from services.writing_service import WritingService
 
 
 def _saved(user_id: str, lemma: str, level: str, language: str = "German") -> Vocabulary:
@@ -43,7 +43,7 @@ def server():
         _saved("u2", "Arbeit", "A1"),
     ):
         repo.save(vocab)
-    return create_server(VocabularyService(repo), WritingService())
+    return create_server(VocabularyService(repo), GuideService())
 
 
 def _call(server, tool: str, arguments: dict, meta: dict | None = None):
@@ -65,7 +65,7 @@ def _tools(server) -> dict:
 def test_lists_two_read_only_tools(server):
     tools = _tools(server)
 
-    assert set(tools) == {"get_writing_guide", "find_known_words"}
+    assert set(tools) == {"get_guide", "find_known_words"}
     assert all(tool.annotations.readOnlyHint for tool in tools.values())
 
 
@@ -75,14 +75,25 @@ def test_find_known_words_takes_no_user_id_argument(server):
     assert set(properties) == {"language", "level"}
 
 
-def test_get_writing_guide_with_and_without_level_and_length(server):
-    full = _call(server, "get_writing_guide", {"language": "German", "level": "B1", "length": "300"})
-    bare = _call(server, "get_writing_guide", {"language": "German"})
+def test_get_guide_for_each_stage(server):
+    rewrite = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "B1", "length": "300"})
+    review = _call(server, "get_guide", {"stage": "review", "language": "German", "level": "B1"})
 
-    assert full == WritingService().get_writing_guide("German", "B1", "300")
-    assert "CEFR level B1" in full and "about 300 words" in full
-    assert bare == WritingService().get_writing_guide("German")
-    assert "CEFR" not in bare
+    assert rewrite == GuideService().get_guide("rewrite", "German", "B1", "300")
+    assert "CEFR level B1" in rewrite and "about 300 words" in rewrite
+    assert review == GuideService().get_guide("review", "German", "B1")
+    assert "Fix grammar errors" in review and "about" not in review
+
+
+def test_get_guide_takes_the_length_as_a_number(server):
+    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "length": 300})
+
+    assert "about 300 words" in guide
+
+
+def test_get_guide_rejects_an_unknown_stage(server):
+    with pytest.raises(ToolError):
+        _call(server, "get_guide", {"stage": "publish", "language": "German"})
 
 
 def test_find_known_words_reads_the_user_from_meta(server):
@@ -104,4 +115,4 @@ def test_find_known_words_without_meta_is_empty(server):
 
 def test_level_outside_cefr_is_rejected(server):
     with pytest.raises(ToolError):
-        _call(server, "get_writing_guide", {"language": "German", "level": "Z9"})
+        _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "Z9"})

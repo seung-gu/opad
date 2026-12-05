@@ -2,16 +2,16 @@
 
 from abc import ABC, abstractmethod
 
-from domain.model.news import NewsArticle
+from domain.model.article import SourceInfo
 
 
 class NewsSearchServicePort(ABC):
     """Finding candidate news articles and reading one."""
 
     @abstractmethod
-    async def search_news(self, query: str, language: str) -> list[NewsArticle]:
+    async def search_news(self, query: str, language: str) -> list[SourceInfo]:
         """Recent news articles for the query in the article language."""
 
     @abstractmethod
-    async def fetch_article(self, url: str) -> NewsArticle:
-        """The article at the URL with its full text. Raises ValueError when it cannot be used."""
+    async def fetch_article(self, url: str) -> tuple[SourceInfo, str]:
+        """The article at the URL and its full text. Raises ValueError when it cannot be used."""

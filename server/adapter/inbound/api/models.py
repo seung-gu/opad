@@ -35,7 +35,7 @@ class ArticleResponse(BaseModel):
 
     id: str = Field(..., description="Article ID")
     language: str
-    level: str
+    level: CEFRLevel
     length: str
     topic: str
     status: ArticleStatus = Field(..., description="Article status")
@@ -49,7 +49,7 @@ class GenerateRequest(BaseModel):
     """Request model for generating article."""
 
     language: str
-    level: str
+    level: CEFRLevel
     length: str
     topic: str
 

@@ -38,11 +38,9 @@ class JobContext:
             job_id=job_id,
             article_id=job_data.get("article_id"),
             user_id=job_data.get("user_id"),
-            inputs=ArticleInputs(
-                language=raw_inputs.get("language", ""),
-                level=raw_inputs.get("level", ""),
-                length=raw_inputs.get("length", ""),
-                topic=raw_inputs.get("topic", ""),
+            # Every input, start included. An empty level means none.
+            inputs=ArticleInputs.model_validate(
+                {"language": "", **raw_inputs, "level": raw_inputs.get("level") or None}
             ),
         )
 

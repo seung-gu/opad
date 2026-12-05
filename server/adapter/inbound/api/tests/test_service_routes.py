@@ -94,6 +94,12 @@ class TestGenerateRoute(ServiceRouteTestCase):
         self.assertEqual(article.inputs.topic, "Fahrrad")
         self.assertEqual([job.job_id for job in self.job_queue.queue], [body["job_id"]])
 
+    def test_generate_with_a_level_outside_cefr_is_422(self):
+        response = self.client.post("/articles/generate", json={**GENERATE, "level": "beginner"})
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(self.job_queue.queue), 0)
+
     def test_generate_same_request_twice_is_409(self):
         self.client.post("/articles/generate", json=GENERATE)
         response = self.client.post("/articles/generate", json=GENERATE)

@@ -18,6 +18,10 @@ class Language:
     gender_articles: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     reflexive_prefixes: tuple[str, ...] = ()
     reflexive_suffixes: tuple[str, ...] = ()
+    # The title of a vocabulary-list section in this language ("Wortschatz"), and the words that
+    # may come before it ("wichtige Wörter"). The writing guide blocks such a section.
+    word_list_names: tuple[str, ...] = ()
+    word_list_modifiers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # Freeze mutable dict passed at construction time
@@ -62,6 +66,8 @@ GERMAN = Language(
     },
     reflexive_prefixes=("sich ", "mich ", "dich ", "uns ", "euch "),
     reflexive_suffixes=(),
+    word_list_names=("wortschatz", "vokabeln", "wortliste", "wörter"),
+    word_list_modifiers=("wichtige", "neue"),
 )
 
 ENGLISH = Language(
@@ -70,6 +76,8 @@ ENGLISH = Language(
     gender_articles={},
     reflexive_prefixes=(),
     reflexive_suffixes=(),
+    word_list_names=("vocabulary", "vocab", "word list", "words", "glossary"),
+    word_list_modifiers=("key", "new", "important", "useful"),
 )
 
 FRENCH = Language(
@@ -83,6 +91,7 @@ FRENCH = Language(
     },
     reflexive_prefixes=("se ", "s'"),
     reflexive_suffixes=(),
+    word_list_names=("vocabulaire", "lexique"),
 )
 
 SPANISH = Language(
@@ -96,6 +105,7 @@ SPANISH = Language(
     },
     reflexive_prefixes=(),
     reflexive_suffixes=("arse", "erse", "irse"),
+    word_list_names=("vocabulario", "glosario"),
 )
 
 ITALIAN = Language(
@@ -112,6 +122,8 @@ KOREAN = Language(
     gender_articles={},
     reflexive_prefixes=(),
     reflexive_suffixes=(),
+    word_list_names=("단어 목록", "단어", "어휘"),
+    word_list_modifiers=("주요", "핵심"),
 )
 
 

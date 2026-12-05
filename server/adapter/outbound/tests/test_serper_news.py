@@ -50,9 +50,9 @@ def test_search_sends_query_and_language_and_maps_results():
     results = asyncio.run(_source(handler).search("Radwege Berlin", "de"))
 
     assert seen == {"url": SERPER_NEWS_URL, "key": "key-123", "body": {"q": "Radwege Berlin", "hl": "de"}}
-    assert [(r.title, r.url, r.source_name, r.date, r.content) for r in results] == [
-        ("Radwege", "https://www.tagesspiegel.de/a", "Tagesspiegel", "2 hours ago", None),
-        ("Ohne Quelle", "https://example.org/b", "example.org", None, None),
+    assert [(r.title, r.source_url, r.source_name, r.publication_date) for r in results] == [
+        ("Radwege", "https://www.tagesspiegel.de/a", "Tagesspiegel", "2 hours ago"),
+        ("Ohne Quelle", "https://example.org/b", "example.org", None),
     ]
 
 
@@ -65,14 +65,15 @@ def test_search_raises_http_errors():
 def test_fetch_extracts_article_text_and_metadata():
     source = _source(lambda request: httpx.Response(200, html=ARTICLE_HTML))
 
-    article = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
+    source, text = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
 
-    assert article.title == "Neue Radwege in Berlin"
-    assert article.source_name == "Tagesspiegel"
-    assert article.author == "Anna Schmidt"
-    assert article.date == "2026-11-20"
-    assert "Radwege entlang des Flusses" in article.content
-    assert "Impressum" not in article.content
+    assert source.title == "Neue Radwege in Berlin"
+    assert source.source_name == "Tagesspiegel"
+    assert source.source_url == "https://www.tagesspiegel.de/a"
+    assert source.author == "Anna Schmidt"
+    assert source.publication_date == "2026-11-20"
+    assert "Radwege entlang des Flusses" in text
+    assert "Impressum" not in text
 
 
 @pytest.mark.parametrize(
@@ -91,18 +92,18 @@ def test_fetch_decodes_a_page_that_is_not_utf8(content_type, meta):
         lambda request: httpx.Response(200, content=html.encode("iso-8859-15"), headers={"Content-Type": content_type})
     )
 
-    article = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
+    _, fetched = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
 
-    assert text in article.content
+    assert text in fetched
 
 
 def test_fetch_uses_domain_when_page_has_no_site_name():
     html = ARTICLE_HTML.replace('<meta property="og:site_name" content="Tagesspiegel">', "")
     source = _source(lambda request: httpx.Response(200, html=html))
 
-    article = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
+    found, _ = asyncio.run(source.fetch("https://www.tagesspiegel.de/a"))
 
-    assert article.source_name == "tagesspiegel.de"  # trafilatura fills sitename from the URL
+    assert found.source_name == "tagesspiegel.de"  # trafilatura fills sitename from the URL
 
 
 def test_fetch_page_without_text_raises_value_error():

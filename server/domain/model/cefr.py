@@ -18,8 +18,7 @@ class CEFRLevel:
         range('B2', min_level='A2')  → ['A2', 'B1', 'B2']
         range(None)                  → all levels
 
-        A level outside A1-C2 counts as no level and gives all levels,
-        because the generate request still takes level as any string (#173).
+        A level outside A1-C2 counts as no level and gives all levels.
         """
         if min_level not in CEFRLevel.ALL or max_level not in CEFRLevel.ALL:
             return CEFRLevel.ALL
