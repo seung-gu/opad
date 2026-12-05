@@ -20,7 +20,6 @@ NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 REWRITTEN = "# Titel\n\nDer Text ist gutt. Er sagt: „Das ist die wichtigste Sache hier.“"
 CLEAN = "# Titel\n\nDer Text ist gut. Er sagt: „Das ist die wichtigste Sache hier.“"
 BOLD = "# Titel\n\nDer Text ist **gut**."
-MISQUOTED = "# Titel\n\nDer Text ist gut. Er sagt: „Das ist hier die allerwichtigste Sache.“"
 GUIDE_CALL = ("get_guide", {"stage": "review", "language": "German", "level": "B1"})
 
 
@@ -54,12 +53,13 @@ def test_an_article_that_breaks_a_rule_is_sent_back():
     assert result.output == CLEAN
 
 
-def test_a_quote_changed_in_review_is_sent_back():
-    _, result = _run(GUIDE_CALL, (OUTPUT, {"response": MISQUOTED}), (OUTPUT, {"response": CLEAN}))
+def test_an_answer_is_sent_back_up_to_five_times():
+    _, result = _run(GUIDE_CALL, *[(OUTPUT, {"response": BOLD})] * 5, (OUTPUT, {"response": CLEAN}))
 
-    assert "not word for word" in retry_prompts(result)[0]
+    assert len(retry_prompts(result)) == 5
+    assert result.output == CLEAN
 
 
-def test_fails_when_it_still_breaks_the_rules_after_five_retries():
+def test_fails_after_the_fifth_time():
     with pytest.raises(UnexpectedModelBehavior):
-        _run(GUIDE_CALL, *[(OUTPUT, {"response": BOLD})] * 7)
+        _run(GUIDE_CALL, *[(OUTPUT, {"response": BOLD})] * 6)

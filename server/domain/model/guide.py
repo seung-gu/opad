@@ -9,6 +9,7 @@ against that.
 
 import re
 from collections.abc import Callable
+from functools import cache
 from string import Formatter
 from typing import Literal
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from domain.model.article import Article
 from domain.model.cefr import Level
+from domain.model.language import ENGLISH, get_language
 
 Stage = Literal["rewrite", "review"]
 Severity = Literal["issue", "warning"]
@@ -103,31 +105,6 @@ _ITALIC = re.compile(
     r"(?<![*\w])\*(?=[^*\s])[^*\n]*?(?<=[^*\s])\*(?!\*)"
     r"|(?<![_\w])_(?=[^_\s])[^_\n]*?(?<=[^_\s])_(?![_\w])"
 )
-_VOCAB_NAMES = (
-    r"vocabulary|vocab|word list|words|glossary|wortschatz|vokabeln|wortliste|wörter|"
-    r"vocabulaire|lexique|vocabulario|glosario|단어 목록|단어|어휘"
-)
-_VOCAB_MODIFIERS = r"key|new|important|useful|wichtige|neue|주요|핵심"
-# A line that is nothing but the name of a word list, as a heading or a label ("## Key Vocabulary",
-# "Wortschatz:"). A title that only contains such a word ("# The Vocabulary of Climate Change") is fine.
-# Known limit: a word list without such a title ("- Hund: dog") is not caught.
-_VOCAB_SECTION = re.compile(
-    rf"^[ \t]*(?:#{{1,6}}[ \t]*)?(?:(?:{_VOCAB_MODIFIERS})[ \t]+)?(?:{_VOCAB_NAMES})[ \t]*:?[ \t]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-# Quoted passages in the quotation styles of the supported languages: "…", “…”, „…“, «…», »…«
-_QUOTE = re.compile(r'"([^"\n]+)"|“([^”\n]+)”|„([^“”\n]+)[“”]|«\s*([^»\n]+?)\s*»|»([^«\n]+)«')
-_ELLIPSIS = re.compile(r"\.\.\.|…|\[…\]|\[\.\.\.\]")
-
-
-# Characters a writer may swap for a look-alike without changing a quote: curly and straight
-# apostrophes, typographic and plain dashes.
-_SAME = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "´": "'", "`": "'", "–": "-", "—": "-", "‑": "-"})
-
-
-def _squash(text: str) -> str:
-    """Whitespace and look-alike characters made the same, so a quote is compared by its words."""
-    return " ".join(text.translate(_SAME).split())
 
 
 def _formatting(text: str, article: Article, value: float | None) -> str | None:
@@ -141,32 +118,35 @@ def _formatting(text: str, article: Article, value: float | None) -> str | None:
     return f"The text uses {', '.join(found)}. Write the body as plain text." if found else None
 
 
+@cache
+def _word_list_section(language: str) -> re.Pattern[str]:
+    """A line that is nothing but the title of a word list, as a heading or a label ("## Wortschatz", "Key vocabulary:").
+
+    Titles in the article's language and in English (the guide is in English, so a writer may title
+    the list in English). A title that only contains such a word ("# The Vocabulary of Climate
+    Change") is fine. Known limit: a word list without such a title ("- Hund: dog") is not caught.
+    """
+    own = get_language(language)
+    languages = [ENGLISH] if own in (None, ENGLISH) else [ENGLISH, own]
+    names = "|".join(re.escape(name) for lang in languages for name in lang.word_list_names)
+    modifiers = "|".join(re.escape(word) for lang in languages for word in lang.word_list_modifiers)
+    before = rf"(?:(?:{modifiers})[ \t]+)?" if modifiers else ""
+    return re.compile(rf"^[ \t]*(?:#{{1,6}}[ \t]*)?{before}(?:{names})[ \t]*:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
+
+
 def _vocabulary_list(text: str, article: Article, value: float | None) -> str | None:
-    if _VOCAB_SECTION.search(text):
+    if _word_list_section(article.inputs.language).search(text):
         return "The text has a vocabulary list or glossary section. Remove it."
     return None
 
 
-def _quotes(text: str, article: Article, value: float | None) -> str | None:
-    """Quotes of value words or more that are not word for word in the text before.
+def _words(text: str) -> int:
+    """Words in the text. Markdown marks (#, *, -) are not words."""
+    return sum(1 for token in text.split() if any(char.isalnum() for char in token))
 
-    Shorter quotes are mostly quoted terms ("15-Minuten-Stadt"). Cuts marked with an ellipsis are allowed.
-    """
-    before = _squash(article.content or "")
-    changed = []
-    for match in _QUOTE.finditer(text):
-        quote = _squash(next(group for group in match.groups() if group))
-        if len(quote.split()) < (value or 0):
-            continue
-        pieces = (piece.strip(" ,.;:!?") for piece in _ELLIPSIS.split(quote))
-        if any(piece and piece not in before for piece in pieces):
-            changed.append(f'"{quote}"')
-    if not changed:
-        return None
-    return (
-        f"These quotes are not word for word in the article you were given: {'; '.join(changed)}. "
-        "Quote exactly, or report what was said without quotation marks."
-    )
+
+def _empty(text: str, article: Article, value: float | None) -> str | None:
+    return "The article is empty. Hand in the whole article." if _words(text) == 0 else None
 
 
 def _target(article: Article) -> int | None:
@@ -174,13 +154,13 @@ def _target(article: Article) -> int | None:
     requested = article.inputs.length
     if not (requested and requested.isdecimal()):
         return None
-    before = len((article.content or "").split())
+    before = _words(article.content or "")
     return min(int(requested), before) if before else int(requested)
 
 
 def _too_long(text: str, article: Article, value: float | None) -> str | None:
     target = _target(article)
-    words = len(text.split())
+    words = _words(text)
     if target and words > target * (1 + (value or 0)):
         return f"The text has {words} words, more than the target of about {target}. Shorten it."
     return None
@@ -188,7 +168,7 @@ def _too_long(text: str, article: Article, value: float | None) -> str | None:
 
 def _too_short(text: str, article: Article, value: float | None) -> str | None:
     target = _target(article)
-    words = len(text.split())
+    words = _words(text)
     if target and words < target * (1 - (value or 0)):
         return f"The text has {words} words; the target is about {target}."
     return None
@@ -200,6 +180,7 @@ REVIEW: frozenset[Stage] = frozenset({"review"})
 
 GUIDE = Guide(
     rules=(
+        Rule(name="not_empty", stages=BOTH, check=_empty),
         Rule(name="language", stages=BOTH, guide="Write the article in {language}."),
         Rule(
             name="level",
@@ -243,13 +224,7 @@ GUIDE = Guide(
             stages=REWRITE,
             guide="Make the text engaging and educational, suitable as reading material for language learners.",
         ),
-        Rule(
-            name="quotes",
-            stages=BOTH,
-            guide="Keep direct quotes from people exactly as they are written.",
-            check=_quotes,
-            value=4,
-        ),
+        Rule(name="quotes", stages=BOTH, guide="Keep direct quotes from people exactly as they are written."),
         Rule(
             name="formatting",
             stages=BOTH,

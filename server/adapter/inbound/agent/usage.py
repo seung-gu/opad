@@ -16,6 +16,7 @@ def to_llm_call_result(result: AgentRunResult) -> LLMCallResult:
     model = result.response.model_name or "unknown"
     cost = usage.cost
     if cost is None:  # pydantic-ai has no price for this model: try LiteLLM's, as the other LLM calls do
+        # Limit: cached input tokens are priced as normal input here, so a cached run reads high.
         try:
             prompt_cost, completion_cost = litellm.cost_per_token(
                 model=model, prompt_tokens=usage.input_tokens, completion_tokens=usage.output_tokens

@@ -12,10 +12,10 @@ BEFORE = (
 CLEAN = "# Titel\n\nEin einfacher Text ohne Formatierung.\n\n* erster Punkt\n* zweiter Punkt"
 
 
-def _article(content: str = BEFORE, length: str | None = None) -> Article:
+def _article(content: str = BEFORE, length: str | None = None, language: str = "German") -> Article:
     return Article(
         id="a1",
-        inputs=ArticleInputs(language="German", level="B1", length=length),
+        inputs=ArticleInputs(language=language, level="B1", length=length),
         status=ArticleStatus.RUNNING,
         created_at=NOW,
         updated_at=NOW,
@@ -64,6 +64,11 @@ def test_rules_that_need_a_missing_level_or_length_are_left_out():
 # ── check: formatting and vocabulary lists ──
 
 
+def test_an_empty_article_is_sent_back():
+    for text in ("", "   \n ", "## \n\n*"):
+        assert _check(text, stage="review").issues == ["The article is empty. Hand in the whole article."], repr(text)
+
+
 def test_clean_text_passes():
     result = _check(CLEAN)
     assert result.ok and result.warnings == []
@@ -93,58 +98,38 @@ def test_blanks_spaced_marks_bullets_and_urls_are_not_formatting():
 
 
 def test_vocabulary_section_is_blocked():
-    for text in (
-        "Text.\n\n## Vocabulary\n\n- Hund: dog",
-        "Text.\n\nWortschatz:\n- Hund",
-        "Text.\n\n### Key Vocabulary",
-        "Text.\n\nKey vocabulary:\n- Hund",
-        "Text.\n\n## Wichtige Wörter",
-        "Text.\n\n## New words",
-        "Text.\n\n## Lexique",
-        "본문.\n\n## 단어",
-        "본문.\n\n## 주요 어휘",
+    for language, text in (
+        ("English", "Text.\n\n## Vocabulary\n\n- Hund: dog"),
+        ("English", "Text.\n\n### Key Vocabulary"),
+        ("English", "Text.\n\nKey vocabulary:\n- Hund"),
+        ("English", "Text.\n\n## New words"),
+        ("German", "Text.\n\nWortschatz:\n- Hund"),
+        ("German", "Text.\n\n## Wichtige Wörter"),
+        ("French", "Text.\n\n## Lexique"),
+        ("Korean", "본문.\n\n## 단어"),
+        ("Korean", "본문.\n\n## 주요 어휘"),
     ):
-        result = _check(text)
-        assert len(result.issues) == 1 and "vocabulary list" in result.issues[0], text
+        result = _check(text, language=language)
+        assert len(result.issues) == 1 and "vocabulary list" in result.issues[0], (language, text)
+
+
+def test_an_english_title_is_caught_in_any_language():
+    assert not _check("Text.\n\n## Key Vocabulary", language="German").ok
+
+
+def test_titles_of_other_languages_are_not_looked_for():
+    assert _check("Text.\n\n## Lexique", language="German").ok
 
 
 def test_a_title_or_sentence_that_only_contains_a_vocabulary_word_is_fine():
-    for text in (
-        "# The Vocabulary of Climate Change\n\nText.",
-        "# Wie Kinder ihren Wortschatz erweitern\n\nText.",
-        "# 어휘력이 성적을 좌우한다\n\nText.",
-        "## New Words for a New Era\n\nText.",
-        "Kinder lernen neuen Wortschatz in der Schule.",
+    for language, text in (
+        ("English", "# The Vocabulary of Climate Change\n\nText."),
+        ("German", "# Wie Kinder ihren Wortschatz erweitern\n\nText."),
+        ("Korean", "# 어휘력이 성적을 좌우한다\n\nText."),
+        ("English", "## New Words for a New Era\n\nText."),
+        ("German", "Kinder lernen neuen Wortschatz in der Schule."),
     ):
-        assert _check(text).ok, text
-
-
-# ── check: quotes ──
-
-
-def test_a_quote_from_the_text_before_passes_in_any_quotation_style():
-    for text in (
-        "Er sagt: „Das Wichtigste ist die Entfernung zu Stadtzentrum und Jobs.“",
-        'Er sagt: "Das Wichtigste ist die Entfernung zu Stadtzentrum und Jobs".',
-        "Er sagt: »Das Wichtigste ist die Entfernung … und Jobs.«",
-        "Er sagt, die Nähe zum Zentrum ist am wichtigsten.",
-    ):
-        assert _check(text, stage="review").ok, text
-
-
-def test_a_changed_quote_is_blocked():
-    result = _check("Er sagt: „Das Wichtigste ist die Nähe zum Zentrum.“", stage="review")
-    assert len(result.issues) == 1 and "not word for word" in result.issues[0]
-
-
-def test_a_quote_with_look_alike_apostrophes_or_dashes_passes():
-    before = "Elle dit : « C’est une décision très importante – pour nous tous. »"
-    text = "Elle dit : « C'est une décision très importante - pour nous tous. »"
-    assert _check(text, content=before).ok
-
-
-def test_a_short_quoted_term_is_not_checked():
-    assert _check("Man nennt das „15-Minuten-Stadt“.").ok
+        assert _check(text, language=language).ok, text
 
 
 # ── check: length ──
@@ -185,6 +170,12 @@ def test_review_is_not_held_to_the_length_limit():
 
 def test_a_length_that_is_not_a_plain_number_is_no_length():
     assert _check("wort " * 5, length="²").ok
+
+
+def test_markdown_marks_are_not_counted_as_words():
+    # 125 words is the limit for 100. The ## and * would make it 129 if they counted.
+    text = "## Eins\n\n## Zwei\n\n## Drei\n\n" + "* wort\n" * 4 + "wort " * 118
+    assert _check(text, length="100").ok
 
 
 def test_no_length_means_no_length_check():

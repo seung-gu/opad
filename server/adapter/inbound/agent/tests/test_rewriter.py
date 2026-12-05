@@ -93,7 +93,7 @@ def test_without_a_user_there_are_no_known_words(server):
 def test_an_article_handed_in_without_reading_the_guide_is_sent_back(server):
     _, result = _run(server, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
 
-    assert 'Call get_guide with stage "rewrite" first' in retry_prompts(result)[0]
+    assert 'Call get_guide with stage "rewrite"' in retry_prompts(result)[0]
     assert result.output == REWRITTEN
 
 
@@ -112,12 +112,30 @@ def test_a_guide_call_sent_together_with_the_article_does_not_count(server):
         server, [GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})], GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
     )
 
-    assert 'Call get_guide with stage "rewrite" first' in retry_prompts(result)[0]
+    assert 'Call get_guide with stage "rewrite"' in retry_prompts(result)[0]
 
 
 def test_a_guide_call_that_failed_does_not_count(server):
     bad_call = ("get_guide", {"stage": "rewrite", "language": "German", "level": "b1"})  # not a CEFR level
     _, result = _run(server, bad_call, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
 
-    assert any('Call get_guide with stage "rewrite" first' in prompt for prompt in retry_prompts(result))
+    assert any('Call get_guide with stage "rewrite"' in prompt for prompt in retry_prompts(result))
+    assert result.output == REWRITTEN
+
+
+def test_a_guide_for_another_level_does_not_count(server):
+    no_level = ("get_guide", {"stage": "rewrite", "language": "German"})  # the article is B1
+    _, result = _run(server, no_level, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
+
+    assert 'Call get_guide with stage "rewrite"' in retry_prompts(result)[0]
+    assert result.output == REWRITTEN
+
+
+def test_get_guide_may_fail_more_than_once_before_it_works(server):
+    bad_call = (
+        "get_guide",
+        {"stage": "rewrite", "language": "German", "level": "B1", "topic": "AI"},
+    )  # unknown argument
+    _, result = _run(server, bad_call, bad_call, GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
+
     assert result.output == REWRITTEN

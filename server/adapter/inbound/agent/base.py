@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from fastmcp import FastMCP
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.agent import AgentRunResult
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.output import OutputSpec
 from pydantic_ai.toolsets import AbstractToolset
 
@@ -34,7 +34,8 @@ class BaseAgent(ABC):
             output_type=self.output_type(),
             toolsets=self.toolsets(mcp_server),
             instructions=self.instructions,
-            retries={"output": 5},
+            # tools: how often one tool may fail in a row (a success starts the count again)
+            retries={"output": 5, "tools": 3},
         )
         self.agent.output_validator(self._accept)
 
@@ -59,9 +60,10 @@ class BaseAgent(ABC):
 
         Otherwise send it back, up to five times.
         """
-        if not self._read_guide(ctx.messages):
+        if not self._read_guide(ctx):
             raise ModelRetry(
-                f'Call get_guide with stage "{self.stage}" first, follow it, and hand in your answer again.'
+                f'Call get_guide with stage "{self.stage}" and the language, level and length from `inputs` first, '
+                "follow it, and hand in your answer again."
             )
         check = self.check(ctx, output)
         if not check.ok:
@@ -75,23 +77,33 @@ class BaseAgent(ABC):
             )
         return output
 
-    def _read_guide(self, messages: list[ModelMessage]) -> bool:
-        """True if get_guide for this stage came back to the model before the answer being checked.
+    def _read_guide(self, ctx: RunContext[Article]) -> bool:
+        """True if get_guide for this stage and this article's inputs came back to the model before the answer.
 
         A call that failed, or that was sent in the same response as the answer, does not count:
-        the model has not read the guide then.
+        the model has not read the guide then. Nor does a guide for another language, level or
+        length: it holds other rules.
         """
+        messages = ctx.messages
         answer = max(i for i, message in enumerate(messages) if isinstance(message, ModelResponse))
         calls = {
             part.tool_call_id
             for message in messages[:answer]
             for part in message.parts
-            if isinstance(part, ToolCallPart)
-            and part.tool_name == "get_guide"
-            and part.args_as_dict().get("stage") == self.stage
+            if isinstance(part, ToolCallPart) and part.tool_name == "get_guide" and self._asks_for(part, ctx.deps)
         }
         return any(
             isinstance(part, ToolReturnPart) and part.tool_call_id in calls
             for message in messages[:answer]
             for part in message.parts
+        )
+
+    def _asks_for(self, call: ToolCallPart, article: Article) -> bool:
+        """The get_guide call asks for this stage and the article's language, level and length."""
+        args = call.args_as_dict()
+        if args.get("stage") != self.stage:
+            return False
+        return all(
+            str(args.get(key) or "").lower() == str(getattr(article.inputs, key) or "").lower()
+            for key in ("language", "level", "length")
         )
