@@ -6,12 +6,12 @@ import httpx
 import pytest
 
 from adapter.outbound.fake.news_source import FakeNewsSource
-from domain.model.news import NewsArticle
+from domain.model.article import SourceInfo
 from services.news_search_service import MIN_WORDS, NewsSearchService
 
 
-def _hit(url: str) -> NewsArticle:
-    return NewsArticle(title="t", url=url, source_name="s")
+def _hit(url: str) -> SourceInfo:
+    return SourceInfo(title="t", source_name="s", source_url=url)
 
 
 def test_search_uses_language_code():
@@ -32,20 +32,20 @@ def test_search_unsupported_language_raises():
 
 def test_fetch_returns_article_with_enough_words():
     url = "https://a.de/news/1"
-    page = NewsArticle(title="t", url=url, source_name="s", content="Wort " * MIN_WORDS)
+    page = (_hit(url), "Wort " * MIN_WORDS)
     assert asyncio.run(NewsSearchService(FakeNewsSource(pages={url: page})).fetch_article(url)) == page
 
 
 def test_fetch_short_article_raises():
     url = "https://a.de/news/1"
-    page = NewsArticle(title="t", url=url, source_name="s", content="Wort " * (MIN_WORDS - 1))
+    page = (_hit(url), "Wort " * (MIN_WORDS - 1))
     with pytest.raises(ValueError, match=f"only {MIN_WORDS - 1} words"):
         asyncio.run(NewsSearchService(FakeNewsSource(pages={url: page})).fetch_article(url))
 
 
 def test_search_keeps_http_errors_as_they_are():
     class _DownSearch(FakeNewsSource):
-        async def search(self, query: str, language_code: str) -> list[NewsArticle]:
+        async def search(self, query: str, language_code: str) -> list[SourceInfo]:
             raise httpx.ConnectError("down")
 
     with pytest.raises(httpx.ConnectError):

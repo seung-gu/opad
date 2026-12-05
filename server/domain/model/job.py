@@ -40,7 +40,7 @@ class JobContext:
             user_id=job_data.get("user_id"),
             inputs=ArticleInputs(
                 language=raw_inputs.get("language", ""),
-                level=raw_inputs.get("level", ""),
+                level=raw_inputs.get("level") or None,
                 length=raw_inputs.get("length", ""),
                 topic=raw_inputs.get("topic", ""),
             ),

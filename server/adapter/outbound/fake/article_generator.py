@@ -23,6 +23,5 @@ class FakeArticleGenerator:
         return GenerationResult(
             content=self.content,
             source=SourceInfo(title="Test", source_name="Test Source"),
-            edit_history=[],
             agent_usage=[],
         )

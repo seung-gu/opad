@@ -54,15 +54,10 @@ class CrewAIArticleGenerator:
         reviewed = result.pydantic
         content = reviewed.article_content if isinstance(reviewed, ReviewedArticle) else result.raw
 
-        edit_history = []
-        if isinstance(reviewed, ReviewedArticle):
-            edit_history = [s.to_edit_record() for s in reviewed.replaced_sentences]
-
         agent_usage = result.get_agent_usage()
 
         return GenerationResult(
             content=content,
             source=SourceInfo(title="", source_name=""),
-            edit_history=edit_history,
             agent_usage=agent_usage,
         )

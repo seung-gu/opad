@@ -1657,7 +1657,7 @@ class ArticleGenerationService(ArticleGenerationServicePort):
         """Generate article content and save to repository."""
         vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
         result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
-        article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
+        article.complete(content=result.content, source=result.source)
         self.repo.save(article)
         self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
         return True

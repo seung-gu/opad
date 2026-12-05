@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from domain.model.article import EditRecord, SourceInfo
+from domain.model.article import SourceInfo
 
 
 class NewsArticle(BaseModel):
@@ -45,14 +45,6 @@ class ReplacedSentence(BaseModel):
     original: str = Field(description="The original sentence before replacement")
     replaced: str = Field(description="The sentence after replacement")
     rationale: str = Field(description="Reason for the replacement")
-
-    def to_edit_record(self) -> EditRecord:
-        """Convert to domain EditRecord value object."""
-        return EditRecord(
-            original=self.original,
-            replaced=self.replaced,
-            rationale=self.rationale,
-        )
 
 
 class ReviewedArticle(BaseModel):
