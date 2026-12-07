@@ -16,7 +16,6 @@ from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.news_source import FakeNewsSource
 from domain.model.article import Article, ArticleInputs, ArticleStatus, SourceInfo
-from services.guide_service import GuideService
 from services.news_search_service import NewsSearchService
 from services.vocabulary_service import VocabularyService
 
@@ -59,7 +58,7 @@ def _run(source: FakeNewsSource, *steps):
     )
     finder = FinderAgent(
         "test",
-        create_server(VocabularyService(None), GuideService()),
+        create_server(VocabularyService(None)),
         NewsSearchService(source),
     )
     with finder.agent.override(model=script.model):
@@ -120,24 +119,60 @@ def test_articles_that_cannot_be_opened_do_not_end_the_run():
     assert result.output == (_source_info(A), TEXT)
 
 
-def test_after_eight_tries_it_picks_from_what_it_read():
-    blocked = BLOCKED[:8]
-    _, result = _run(
+def test_after_eight_tries_fetch_article_is_taken_away_and_it_picks_from_what_it_read():
+    blocked = BLOCKED[:7]
+    script, result = _run(
         _source(A, *blocked),
         GUIDE_CALL,
         SEARCH,
         _fetch(A),
-        *[_fetch(url) for url in blocked],  # tries two to nine
+        *[_fetch(url) for url in blocked],  # tries two to eight
         (OUTPUT, {"url": A}),
     )
 
-    assert fetch_returns(result)[-1] == "You cannot open more articles. Pick one of the articles you read."
+    assert "fetch_article" not in script.tools  # the tools offered for the last response
     assert result.output == (_source_info(A), TEXT)
 
 
-def test_fails_when_no_article_opens_in_eight_tries():
+def test_fails_right_after_eight_tries_when_no_article_opened():
+    # No ninth step: the run has to end before the model is asked again.
     with pytest.raises(RuntimeError, match="No article could be opened in 8 tries"):
-        _run(_source(*BLOCKED), GUIDE_CALL, SEARCH, *[_fetch(url) for url in BLOCKED])
+        _run(_source(*BLOCKED), GUIDE_CALL, SEARCH, *[_fetch(url) for url in BLOCKED[:8]])
+
+
+def test_articles_opened_together_past_the_limit_count_as_read():
+    # Six blocked, then A, B and a blocked one in one response: tries seven to nine. Inside fetch_article
+    # the ninth could not see that A and B opened, since they run at the same time.
+    blocked = BLOCKED[:7]
+    script, result = _run(
+        _source(*blocked, A, B),
+        GUIDE_CALL,
+        SEARCH,
+        *[_fetch(url) for url in blocked[:6]],
+        [_fetch(A), _fetch(B), _fetch(blocked[6])],
+        (OUTPUT, {"url": A}),
+    )
+
+    assert [isinstance(returned, tuple) for returned in fetch_returns(result)[6:]] == [True, True, False]
+    assert "fetch_article" not in script.tools  # nine tries: hidden before the model picks
+    assert result.output == (_source_info(A), TEXT)
+
+
+def test_a_url_refused_by_the_search_check_is_not_counted_as_a_try():
+    # Two refused, then seven blocked: only seven tries reached a page, so the eighth may still open A.
+    blocked = BLOCKED[:7]
+    _, result = _run(
+        _source(*blocked, A),
+        GUIDE_CALL,
+        SEARCH,
+        _fetch("http://localhost/x"),
+        _fetch("http://localhost/y"),
+        *[_fetch(url) for url in blocked],
+        _fetch(A),
+        (OUTPUT, {"url": A}),
+    )
+
+    assert result.output == (_source_info(A), TEXT)
 
 
 def test_an_article_it_did_not_read_is_sent_back():

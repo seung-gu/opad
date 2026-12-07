@@ -14,7 +14,6 @@ from adapter.inbound.agent.reviewer import ReviewerAgent
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
 from domain.model.article import Article, ArticleInputs, ArticleStatus
-from services.guide_service import GuideService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -44,7 +43,7 @@ def _run(*steps):
         updated_at=NOW,
         content=REWRITTEN,
     )
-    reviewer = ReviewerAgent("test", create_server(VocabularyService(None), GuideService()))
+    reviewer = ReviewerAgent("test", create_server(VocabularyService(None)))
     with reviewer.agent.override(model=script.model):
         result = asyncio.run(reviewer.run(article))
     return script, result

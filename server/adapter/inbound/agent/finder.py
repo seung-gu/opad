@@ -5,9 +5,10 @@ is not kept in deps: the tools read it back from the run's messages.
 """
 
 from fastmcp import FastMCP
-from pydantic_ai import ModelRetry, RunContext, ToolOutput
+from pydantic_ai import ModelRetry, RunContext, Tool, ToolOutput
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
+from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from adapter.inbound.agent.base import BaseAgent
@@ -34,7 +35,8 @@ The user message is JSON: `inputs` gives the topic and who the article is for.
     def toolsets(self, mcp_server: FastMCP):
         # The news tools are not on the MCP server: every search costs Serper credits.
         guide = MCPToolset(mcp_server).filtered(lambda ctx, tool: tool.name == "get_guide")
-        return [guide, FunctionToolset([self.search_news, self.fetch_article])]
+        news = FunctionToolset([self.search_news, Tool(self.fetch_article, prepare=self._limit)])
+        return [guide, news]
 
     def output_type(self):
         # An output function: the model names the URL, the code hands back the article it read there.
@@ -57,16 +59,26 @@ The user message is JSON: `inputs` gives the topic and who the article is for.
         # tell the model to fetch any address, including ones only the server can reach.
         if url not in _searched(ctx):
             raise ModelRetry("fetch_article only takes a URL that search_news returned. Pick one from the results.")
-        if _fetch_number(ctx) > FETCH_LIMIT:
-            if not _read(ctx):
-                raise RuntimeError(f"No article could be opened in {FETCH_LIMIT} tries")
-            return "You cannot open more articles. Pick one of the articles you read."
         try:
             return await self.news.fetch_article(url)
         except ValueError as e:
             # A blocked or too short page is not the model's mistake, so it does not count as a failed
             # call: a run ends after a few of those in a row, even with a good article already read.
             return str(e)
+
+    async def _limit(self, ctx: RunContext[Article], tool: ToolDefinition) -> ToolDefinition | None:
+        """Stop opening articles after FETCH_LIMIT tries: end the run if none was read, else hide fetch_article.
+
+        It runs before each model request, when every call of the last response has returned. Inside
+        fetch_article the calls sent in the same response are not back yet, so it cannot tell there.
+        Known limit: the tries of one response all run, so that response can go past FETCH_LIMIT.
+        Count the tries inside fetch_article too if runs start opening many articles in one response.
+        """
+        if _opened(ctx) < FETCH_LIMIT:
+            return tool
+        if not _read(ctx):
+            raise RuntimeError(f"No article could be opened in {FETCH_LIMIT} tries")
+        return None
 
     def pick(self, ctx: RunContext[Article], url: str) -> tuple[SourceInfo, str]:
         """Hand in the article you picked, by the URL you read it from."""
@@ -103,13 +115,14 @@ def _read(ctx: RunContext[Article]) -> dict[str, tuple[SourceInfo, str]]:
     }
 
 
-def _fetch_number(ctx: RunContext[Article]) -> int:
-    """Which fetch_article call of this run the current one is, counting from 1."""
-    number = 0
-    for message in ctx.messages:
-        for part in message.parts:
-            if isinstance(part, ToolCallPart) and part.tool_name == "fetch_article":
-                number += 1
-                if part.tool_call_id == ctx.tool_call_id:
-                    return number
-    return number
+def _opened(ctx: RunContext[Article]) -> int:
+    """How many articles fetch_article tried to open in this run.
+
+    A call refused because its URL was not in the search results never reached the page, so it is not counted.
+    """
+    return sum(
+        1
+        for message in ctx.messages
+        for part in message.parts
+        if isinstance(part, ToolReturnPart) and part.tool_name == "fetch_article"
+    )

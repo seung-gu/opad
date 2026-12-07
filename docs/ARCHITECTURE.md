@@ -428,7 +428,6 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
 | `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
-| `GuideServicePort` | `port/inbound/guide.py` | `GuideService()` | `get_guide(stage, language, level=None, length=None)` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -633,10 +632,10 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, guide)`) with two read-only tools, `get_guide(stage, ...)` and `find_known_words`. It takes inbound ports only. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#257 agents, #181 login). Not wired into a process yet
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary)`) with two read-only tools, `get_guide(stage, ...)` and `find_known_words`. `find_known_words` goes through `VocabularyServicePort`; `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O. The agents check their answers with `GUIDE.check` for the same reason. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#257 agents, #181 login). Not wired into a process yet
 - `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI agents: finder and picker (#218), rewriter and reviewer (#257). Each is a `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` the caller writes to the article (the rewriter and reviewer hand in a tool output, `ToolOutput(str)`, for `article.content`). Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
   - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
-  - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; after 8 tries the model has to pick from what it read, and a run that read none fails. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
+  - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; the 8-try limit is checked before each model request (`Tool(self.fetch_article, prepare=self._limit)`), when every call of the last response has returned: after 8 tries a run that read none fails, otherwise `_limit` returns `None`, which hides `fetch_article`, so the model picks from what it read. Calls refused for a URL not in the search results do not count. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
   - `reviewer.py`: `ReviewerAgent` reviews `content` (the rewrite) for language only and returns the final text. Tool: `get_guide`. Checks with `Guide.check("review", ...)`
   - `base.py`: `BaseAgent`, an abstract class with what every agent does the same way: build the pydantic-ai agent, `run(article)`, and accept an answer only if `get_guide` for its stage and the article's language, level and length had come back to the model before it (a failed call, or one sent with the answer, does not count) and its checks pass; otherwise send it back, up to five times. One tool may fail three times in a row before the run ends. Warnings are logged. A subclass sets `stage` and `instructions` and implements `toolsets()`, `output_type()` and `check()`
   - `usage.py`: a run's usage as `LLMCallResult`
@@ -648,7 +647,6 @@ All database entities and external services use hexagonal architecture. Persiste
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
 - `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
-- `services/guide_service.py`: `GuideService`, the guide text of `domain/model/guide.py` behind `GuideServicePort`, for the MCP tool `get_guide`. The agents check their answers with `GUIDE.check` directly: it is pure domain code with nothing to swap in tests. No LLM, no I/O
 - `services/lemma_extraction.py`: Step 1 of lookup pipeline (NLP for German, LLM for others)
 - `services/sense_selection.py`: Step 3 of lookup pipeline (LLM sense selection from dictionary entries)
 - `domain/model/job.py`: `JobContext` typed container for queue job data
@@ -1363,8 +1361,7 @@ opad/
 │   │   │   ├── dictionary.py           # DictionaryServicePort
 │   │   │   ├── news_search.py          # NewsSearchServicePort
 │   │   │   ├── token_usage.py          # TokenUsageServicePort
-│   │   │   ├── vocabulary.py           # VocabularyServicePort
-│   │   │   └── guide.py                # GuideServicePort
+│   │   │   └── vocabulary.py           # VocabularyServicePort
 │   │   └── outbound/
 │   │       ├── repository/
 │   │       │   ├── article.py          # ArticleRepository Protocol
@@ -1395,9 +1392,10 @@ opad/
 │   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
 │   │   │   │   └── processor.py        # Job 처리 로직
 │   │   │   ├── mcp/                    # MCP 서버 (fastmcp)
-│   │   │   │   └── server.py           # create_server(vocabulary, guide): get_guide, find_known_words
+│   │   │   │   └── server.py           # create_server(vocabulary): get_guide, find_known_words
 │   │   │   └── agent/                  # pydantic-ai 에이전트 (워커 연결은 #173)
 │   │   │       ├── base.py             # BaseAgent (추상): 생성, run(article), 가이드 확인과 돌려보내기
+│   │   │       ├── finder.py           # FinderAgent: 뉴스 검색 → 후보 읽기 → 기사 하나 고르기 (SourceInfo, 본문)
 │   │   │       ├── rewriter.py         # RewriterAgent: Article.content → 재작성본
 │   │   │       ├── reviewer.py         # ReviewerAgent: 재작성본 → 최종본
 │   │   │       └── usage.py            # run usage → LLMCallResult
@@ -1467,7 +1465,7 @@ opad/
 | 폴더 | 역할 | 런타임 | 포트 |
 |------|------|--------|------|
 | `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
-| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, TokenUsageServicePort, VocabularyServicePort, GuideServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
+| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
 | `server/bootstrap/` | Composition roots: `api.py` (`bootstrap_api`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
 | `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |

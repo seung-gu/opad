@@ -1,6 +1,7 @@
 """MCP server: the writing guide and known words, for the agents and for outside writers.
 
-The tools call services through their inbound ports only. Agents in the worker reach the server
+The tools call services through their inbound ports, except get_guide: the guide is pure domain
+code with no I/O, so it calls GUIDE directly. Agents in the worker reach the server
 in-process; mounting it on the API (/mcp) with login comes later.
 """
 
@@ -10,8 +11,7 @@ from fastmcp import Context, FastMCP
 from pydantic import Field
 
 from domain.model.cefr import Level
-from domain.model.guide import Stage
-from port.inbound.guide import GuideServicePort
+from domain.model.guide import GUIDE, Stage
 from port.inbound.vocabulary import VocabularyServicePort
 
 READ_ONLY = {"readOnlyHint": True}
@@ -26,7 +26,7 @@ def _meta_value(meta: Any, key: str) -> Any:
     return meta.get(key) if isinstance(meta, dict) else getattr(meta, key, None)
 
 
-def create_server(vocabulary: VocabularyServicePort, guide: GuideServicePort) -> FastMCP:
+def create_server(vocabulary: VocabularyServicePort) -> FastMCP:
     mcp = FastMCP("opad")
 
     @mcp.tool(annotations=READ_ONLY)
@@ -47,7 +47,7 @@ def create_server(vocabulary: VocabularyServicePort, guide: GuideServicePort) ->
         Call it before you work on the article, with the stage you are doing, and follow every
         rule it returns.
         """
-        return guide.get_guide(stage, language, level, None if length is None else str(length))
+        return GUIDE.text(stage, language, level, None if length is None else str(length))
 
     @mcp.tool(annotations=READ_ONLY)
     def find_known_words(language: Language, ctx: Context, level: TargetLevel = None) -> list[str]:
