@@ -6,7 +6,7 @@ from pydantic_ai.mcp import MCPToolset
 
 from adapter.inbound.agent.base import BaseAgent
 from domain.model.article import Article
-from domain.model.guide import CheckResult
+from domain.model.guide import GUIDE, CheckResult
 
 
 class ReviewerAgent(BaseAgent):
@@ -23,4 +23,4 @@ The user message is JSON: `content` is the article, and `inputs` says who it is 
         return ToolOutput(str, name="article", description="The final article")
 
     def check(self, ctx: RunContext[Article], output: str) -> CheckResult:
-        return self.guide.check("review", output, ctx.deps)
+        return GUIDE.check("review", output, ctx.deps)

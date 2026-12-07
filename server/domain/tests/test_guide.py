@@ -53,6 +53,24 @@ def test_both_guides_share_the_rules_for_any_text():
             assert rule in guide, (stage, rule)
 
 
+def test_find_guide_has_the_search_rules_and_none_for_writing():
+    guide = GUIDE.text("find", "German", "B1", "300")
+    assert "Write search queries in German." in guide
+    assert "close to CEFR level B1" in guide and "about 300 words" in guide
+    assert "Avoid roundups" in guide
+    assert "Write the article in" not in guide and "formatting" not in guide
+
+
+def test_find_guide_keeps_the_topic_rule_without_level_or_length():
+    guide = GUIDE.text("find", "German")
+    assert "fits the topic best" in guide
+    assert "CEFR" not in guide and "words." not in guide
+
+
+def test_find_has_no_code_checks():
+    assert _check("", stage="find").ok
+
+
 def test_rules_that_need_a_missing_level_or_length_are_left_out():
     guide = GUIDE.text("rewrite", "German")
     assert "CEFR" not in guide

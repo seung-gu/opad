@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 
 import pytest
 from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.messages import RetryPromptPart
 
 from adapter.inbound.agent.reviewer import ReviewerAgent
-from adapter.inbound.agent.tests.scripted import OUTPUT, Script, retry_prompts
 from adapter.inbound.mcp.server import create_server
+from adapter.outbound.fake.agent_model import OUTPUT, Script
 from domain.model.article import Article, ArticleInputs, ArticleStatus
-from services.guide_service import GuideService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -21,6 +21,16 @@ REWRITTEN = "# Titel\n\nDer Text ist gutt. Er sagt: „Das ist die wichtigste Sa
 CLEAN = "# Titel\n\nDer Text ist gut. Er sagt: „Das ist die wichtigste Sache hier.“"
 BOLD = "# Titel\n\nDer Text ist **gut**."
 GUIDE_CALL = ("get_guide", {"stage": "review", "language": "German", "level": "B1"})
+
+
+def retry_prompts(result) -> list[str]:
+    """What the agent told the model to fix, in order."""
+    return [
+        str(part.content)
+        for message in result.all_messages()
+        for part in message.parts
+        if isinstance(part, RetryPromptPart)
+    ]
 
 
 def _run(*steps):
@@ -33,7 +43,7 @@ def _run(*steps):
         updated_at=NOW,
         content=REWRITTEN,
     )
-    reviewer = ReviewerAgent("test", create_server(VocabularyService(None), GuideService()), GuideService())
+    reviewer = ReviewerAgent("test", create_server(VocabularyService(None)))
     with reviewer.agent.override(model=script.model):
         result = asyncio.run(reviewer.run(article))
     return script, result

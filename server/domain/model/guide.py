@@ -19,7 +19,7 @@ from domain.model.article import Article
 from domain.model.cefr import Level
 from domain.model.language import ENGLISH, get_language
 
-Stage = Literal["rewrite", "review"]
+Stage = Literal["find", "rewrite", "review"]
 Severity = Literal["issue", "warning"]
 
 
@@ -174,6 +174,7 @@ def _too_short(text: str, article: Article, value: float | None) -> str | None:
     return None
 
 
+FIND: frozenset[Stage] = frozenset({"find"})
 BOTH: frozenset[Stage] = frozenset({"rewrite", "review"})
 REWRITE: frozenset[Stage] = frozenset({"rewrite"})
 REVIEW: frozenset[Stage] = frozenset({"review"})
@@ -243,5 +244,28 @@ GUIDE = Guide(
             stages=BOTH,
             guide="Do not write a source section or link the original article. It is added afterwards.",
         ),
+        # find: no code checks. Whether the picked article was read is checked where it is picked
+        # (FinderAgent), and articles under 200 words are refused when they are fetched (NewsSearchService).
+        Rule(name="query_language", stages=FIND, guide="Write search queries in {language}."),
+        Rule(
+            name="read_candidates",
+            stages=FIND,
+            guide="Read two or three promising results with fetch_article before you pick. "
+            "A title alone does not show the level or the length.",
+        ),
+        Rule(name="topic_first", stages=FIND, guide="Pick the article that fits the topic best."),
+        Rule(name="pick_level", stages=FIND, guide="Among those, prefer one close to CEFR level {level}."),
+        Rule(name="pick_length", stages=FIND, guide="Then prefer one close to about {length} words."),
+        Rule(
+            name="no_exact_match",
+            stages=FIND,
+            guide="Level and length do not have to match: the article is rewritten afterwards.",
+        ),
+        Rule(
+            name="one_subject",
+            stages=FIND,
+            guide="Prefer an article about one subject. Avoid roundups of unrelated news.",
+        ),
+        Rule(name="unopened", stages=FIND, guide="If an article cannot be opened, open another one."),
     )
 )

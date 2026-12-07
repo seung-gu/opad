@@ -7,19 +7,40 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
+from pydantic_ai.messages import RetryPromptPart
 
 from adapter.inbound.agent.rewriter import RewriterAgent
-from adapter.inbound.agent.tests.scripted import OUTPUT, Script, retry_prompts, tool_returns
 from adapter.inbound.mcp.server import create_server
+from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
+from domain.model.guide import GUIDE
 from domain.model.vocabulary import Vocabulary
-from services.guide_service import GuideService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 GUIDE_CALL = ("get_guide", {"stage": "rewrite", "language": "German", "level": "B1"})
 REWRITTEN = "# Titel\n\nDer neue Text."
+
+
+def retry_prompts(result) -> list[str]:
+    """What the agent told the model to fix, in order."""
+    return [
+        str(part.content)
+        for message in result.all_messages()
+        for part in message.parts
+        if isinstance(part, RetryPromptPart)
+    ]
+
+
+def tool_returns(result) -> dict:
+    """The value each tool returned, by tool name."""
+    return {
+        part.tool_name: part.content
+        for message in result.all_messages()
+        for part in message.parts
+        if part.part_kind == "tool-return"
+    }
 
 
 def _article(user_id: str | None) -> Article:
@@ -51,13 +72,13 @@ def server():
             user_id="u1",
         )
     )
-    return create_server(VocabularyService(repo), GuideService())
+    return create_server(VocabularyService(repo))
 
 
 def _run(server, *steps, user_id: str | None = "u1"):
     script = Script(*steps)
     article = _article(user_id)
-    rewriter = RewriterAgent("test", server, GuideService())
+    rewriter = RewriterAgent("test", server)
     with rewriter.agent.override(model=script.model):
         result = asyncio.run(rewriter.run(article))
     return script, result
@@ -73,7 +94,7 @@ def test_reads_the_guide_and_the_learners_words_then_hands_in_the_article(server
 
     assert script.tools == {"get_guide", "find_known_words"}
     returned = tool_returns(result)
-    assert returned["get_guide"] == GuideService().get_guide("rewrite", "German", "B1")
+    assert returned["get_guide"] == GUIDE.text("rewrite", "German", "B1")
     assert returned["find_known_words"] == ["Haus"]
     assert result.output == REWRITTEN
 
