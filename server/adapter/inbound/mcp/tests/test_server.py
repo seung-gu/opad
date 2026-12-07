@@ -83,6 +83,9 @@ def test_get_guide_for_each_stage(server):
     assert "CEFR level B1" in rewrite and "about 300 words" in rewrite
     assert review == GuideService().get_guide("review", "German", "B1")
     assert "Fix grammar errors" in review and "about" not in review
+    find = _call(server, "get_guide", {"stage": "find", "language": "German"})
+    assert find == GuideService().get_guide("find", "German")
+    assert "Write search queries in German." in find
 
 
 def test_get_guide_takes_the_length_as_a_number(server):

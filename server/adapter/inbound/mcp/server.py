@@ -1,7 +1,7 @@
 """MCP server: the writing guide and known words, for the agents and for outside writers.
 
 The tools call services through their inbound ports only. Agents in the worker reach the server
-in-process; mounting it on the API (/mcp) with login comes in #181.
+in-process; mounting it on the API (/mcp) with login comes later.
 """
 
 from typing import Annotated, Any
@@ -32,7 +32,11 @@ def create_server(vocabulary: VocabularyServicePort, guide: GuideServicePort) ->
     @mcp.tool(annotations=READ_ONLY)
     def get_guide(
         stage: Annotated[
-            Stage, Field(description="rewrite: rewrite an article for a learner. review: review a rewritten one")
+            Stage,
+            Field(
+                description="find: find a news article for a learner. rewrite: rewrite an article for a learner. "
+                "review: review a rewritten one"
+            ),
         ],
         language: Language,
         level: TargetLevel = None,
@@ -53,7 +57,7 @@ def create_server(vocabulary: VocabularyServicePort, guide: GuideServicePort) ->
         learner has saved none.
         """
         # The user is not a tool argument, so the model cannot pass someone else's id.
-        # The caller sets it in _meta: the agent from its job (#218), the API from the login (#181).
+        # The caller sets it in _meta: the agent from its article, the API from the login.
         user_id = _meta_value(ctx.request_context.meta, "user_id")
         return vocabulary.find_known_words(user_id, language, level)
 

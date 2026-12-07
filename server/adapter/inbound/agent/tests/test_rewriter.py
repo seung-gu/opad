@@ -7,10 +7,11 @@ import asyncio
 from datetime import datetime, timezone
 
 import pytest
+from pydantic_ai.messages import RetryPromptPart
 
 from adapter.inbound.agent.rewriter import RewriterAgent
-from adapter.inbound.agent.tests.scripted import OUTPUT, Script, retry_prompts, tool_returns
 from adapter.inbound.mcp.server import create_server
+from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.vocabulary import Vocabulary
@@ -20,6 +21,26 @@ from services.vocabulary_service import VocabularyService
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 GUIDE_CALL = ("get_guide", {"stage": "rewrite", "language": "German", "level": "B1"})
 REWRITTEN = "# Titel\n\nDer neue Text."
+
+
+def retry_prompts(result) -> list[str]:
+    """What the agent told the model to fix, in order."""
+    return [
+        str(part.content)
+        for message in result.all_messages()
+        for part in message.parts
+        if isinstance(part, RetryPromptPart)
+    ]
+
+
+def tool_returns(result) -> dict:
+    """The value each tool returned, by tool name."""
+    return {
+        part.tool_name: part.content
+        for message in result.all_messages()
+        for part in message.parts
+        if part.part_kind == "tool-return"
+    }
 
 
 def _article(user_id: str | None) -> Article:
