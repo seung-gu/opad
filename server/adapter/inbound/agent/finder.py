@@ -12,8 +12,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from adapter.inbound.agent.base import BaseAgent
 from domain.model.article import Article, SourceInfo
-from domain.model.guide import CheckResult
-from port.inbound.guide import GuideServicePort
+from domain.model.guide import GUIDE, CheckResult
 from port.inbound.news_search import NewsSearchServicePort
 
 # How many articles one run may try to open. Each one read goes to the model in full, so this
@@ -28,9 +27,9 @@ You find one news article that will become reading material for a language learn
 The user message is JSON: `inputs` gives the topic and who the article is for.
 """
 
-    def __init__(self, model: str, mcp_server: FastMCP, guide: GuideServicePort, news: NewsSearchServicePort):
+    def __init__(self, model: str, mcp_server: FastMCP, news: NewsSearchServicePort):
         self.news = news
-        super().__init__(model, mcp_server, guide)
+        super().__init__(model, mcp_server)
 
     def toolsets(self, mcp_server: FastMCP):
         # The news tools are not on the MCP server: every search costs Serper credits.
@@ -43,7 +42,7 @@ The user message is JSON: `inputs` gives the topic and who the article is for.
 
     def check(self, ctx: RunContext[Article], output: tuple[SourceInfo, str]) -> CheckResult:
         _, text = output
-        return self.guide.check("find", text, ctx.deps)
+        return GUIDE.check("find", text, ctx.deps)
 
     async def search_news(self, ctx: RunContext[Article], query: str) -> list[SourceInfo]:
         """Search recent news articles. Returns their title, URL, source and date, without the text."""

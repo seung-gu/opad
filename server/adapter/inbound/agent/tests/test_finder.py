@@ -60,7 +60,6 @@ def _run(source: FakeNewsSource, *steps):
     finder = FinderAgent(
         "test",
         create_server(VocabularyService(None), GuideService()),
-        GuideService(),
         NewsSearchService(source),
     )
     with finder.agent.override(model=script.model):

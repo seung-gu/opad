@@ -78,7 +78,7 @@ def server():
 def _run(server, *steps, user_id: str | None = "u1"):
     script = Script(*steps)
     article = _article(user_id)
-    rewriter = RewriterAgent("test", server, GuideService())
+    rewriter = RewriterAgent("test", server)
     with rewriter.agent.override(model=script.model):
         result = asyncio.run(rewriter.run(article))
     return script, result

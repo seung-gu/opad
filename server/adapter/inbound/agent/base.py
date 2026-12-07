@@ -17,7 +17,6 @@ from pydantic_ai.toolsets import AbstractToolset
 
 from domain.model.article import Article
 from domain.model.guide import CheckResult, Stage
-from port.inbound.guide import GuideServicePort
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +25,7 @@ class BaseAgent(ABC):
     stage: Stage
     instructions: str  # the role only; the rules come from the MCP tool get_guide
 
-    def __init__(self, model: str, mcp_server: FastMCP, guide: GuideServicePort):
-        self.guide = guide
+    def __init__(self, model: str, mcp_server: FastMCP):
         self.agent = Agent(
             model,
             deps_type=Article,

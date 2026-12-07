@@ -8,7 +8,7 @@ from pydantic_ai.mcp import CallToolFunc, MCPToolset
 
 from adapter.inbound.agent.base import BaseAgent
 from domain.model.article import Article
-from domain.model.guide import CheckResult
+from domain.model.guide import GUIDE, CheckResult
 
 
 async def _with_user_id(ctx: RunContext[Article], call_tool: CallToolFunc, name: str, args: dict[str, Any]) -> Any:
@@ -33,4 +33,4 @@ The user message is JSON: `content` is the article, and `inputs` says who it is 
         return ToolOutput(str, name="article", description="The rewritten article")
 
     def check(self, ctx: RunContext[Article], output: str) -> CheckResult:
-        return self.guide.check("rewrite", output, ctx.deps)
+        return GUIDE.check("rewrite", output, ctx.deps)

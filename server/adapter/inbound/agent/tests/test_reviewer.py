@@ -44,7 +44,7 @@ def _run(*steps):
         updated_at=NOW,
         content=REWRITTEN,
     )
-    reviewer = ReviewerAgent("test", create_server(VocabularyService(None), GuideService()), GuideService())
+    reviewer = ReviewerAgent("test", create_server(VocabularyService(None), GuideService()))
     with reviewer.agent.override(model=script.model):
         result = asyncio.run(reviewer.run(article))
     return script, result

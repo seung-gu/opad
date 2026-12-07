@@ -428,7 +428,7 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
 | `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
-| `GuideServicePort` | `port/inbound/guide.py` | `GuideService()` | `get_guide(stage, language, level=None, length=None)`, `check(stage, text, article) -> CheckResult` |
+| `GuideServicePort` | `port/inbound/guide.py` | `GuideService()` | `get_guide(stage, language, level=None, length=None)` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -648,7 +648,7 @@ All database entities and external services use hexagonal architecture. Persiste
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
 - `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
-- `services/guide_service.py`: `GuideService`, the rules of `domain/model/guide.py` behind `GuideServicePort`. No LLM, no I/O
+- `services/guide_service.py`: `GuideService`, the guide text of `domain/model/guide.py` behind `GuideServicePort`, for the MCP tool `get_guide`. The agents check their answers with `GUIDE.check` directly: it is pure domain code with nothing to swap in tests. No LLM, no I/O
 - `services/lemma_extraction.py`: Step 1 of lookup pipeline (NLP for German, LLM for others)
 - `services/sense_selection.py`: Step 3 of lookup pipeline (LLM sense selection from dictionary entries)
 - `domain/model/job.py`: `JobContext` typed container for queue job data
