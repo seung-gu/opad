@@ -354,7 +354,7 @@ Rich Domain Model with factory (`create()`), state transitions (`complete()`, `f
 - **`Article`** — Mutable entity (pydantic `BaseModel`) representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`. `content` is one slot for the text of the moment: the text the user gave (or nothing), then the news article found, the rewrite, and the reviewed text the user reads. Earlier texts are not kept.
 - **`ArticleStatus`** — Enum (`RUNNING`, `COMPLETED`, `FAILED`, `DELETED`). Extends `str` for JSON serialization.
 - **`ArticleInputs`** — Frozen value object holding generation parameters (`language`, `level`, `length`, `topic`, `start`). `start` is the step the article starts at (`find`, `rewrite` or `publish`), `find` by default. Only `language` is required, since an article that starts at `rewrite` or `publish` has no topic.
-- **`SourceInfo`** — Frozen value object (pydantic `BaseModel`) for where an article came from.
+- **`SourceInfo`** — Frozen value object (pydantic `BaseModel`) for where an article came from. `credit()` builds the line put above a published article, e.g. `[SWR](https://...) · 25. November 2026 · Anna Weber`, leaving out what is not known.
 - **`GenerationResult`** — Framework-agnostic DTO returned by `ArticleGeneratorPort`, decoupling CrewAI output from domain. `agent_usage` is typed as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter converts raw framework data to domain objects (including cost calculation via `litellm.cost_per_token()`) before returning.
 - **`Articles`** — Collection wrapper for paginated results (replaces raw `tuple[list, int]`).
 
@@ -391,10 +391,11 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 
 The writing rules, in one list that both tells a writer what to do and checks what was written. The agents and Claude over MCP read the same guide.
 
-- **`Rule`** — One rule as data: `name`, `stages` (`find`, `rewrite`, `review`), `guide` (the sentence a writer is given, a template over `{language}`, `{level}`, `{level_note}`, `{length}`), `check` (a function, when code can verify the rule), `severity` (`issue` sends the text back to its writer, `warning` is only reported) and `value` (the rule's threshold).
+- **`Rule`** — One rule as data: `name`, `stages` (`find`, `rewrite`, `review`, `publish`), `guide` (the sentence a writer is given, a template over `{language}`, `{level}`, `{level_note}`, `{length}`), `check` (a function, when code can verify the rule), `severity` (`issue` sends the text back to its writer, `warning` is only reported) and `value` (the rule's threshold).
 - **`Guide`** — The list of rules (`GUIDE`). `text(stage, language, level, length)` builds one stage's guide, leaving out rules whose template needs a value the request lacks. `check(stage, text, article)` runs that stage's checks on text about to replace `article.content`; since the content is still the text before, checks compare against it.
 - **`CheckResult`** — Frozen result of a check: `issues`, `warnings`, and `ok` when there are no issues.
-- Checked by code: an empty article blocks; formatting (bold, italics, backticks) and a vocabulary-list section block (its titles are per language in `Language.word_list_names` and `word_list_modifiers`, looked for in the article's language and English); the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks at rewrite (review only fixes errors and is not held to it), more than 25% under it warns. Words are tokens with a letter or digit, so markdown marks are not counted. Quotes are left to the guide sentence.
+- Checked by code: an empty article blocks; formatting (bold, italics, backticks) blocks; the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks at rewrite (review only fixes errors and is not held to it), more than 25% under it warns. Words are tokens with a letter or digit, so markdown marks are not counted. Quotes and the vocabulary list are left to the guide sentence.
+- The publish stage holds what every saved article keeps, whoever wrote it: the empty and formatting checks, with no length check. `PublishService` runs it before saving.
 - The find stage has guide sentences only (search in the article's language, read two or three candidates, topic before level before length, one subject over a roundup). Whether the picked article was read is checked by `FinderAgent`, and pages under 200 words are refused by `NewsSearchService.fetch_article`.
 
 #### Domain Errors (`domain/model/errors.py`)
@@ -407,6 +408,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 | `DuplicateArticleError` | 409 | Carries `article_id` + `job_data` for 409 response |
 | `PermissionDeniedError` | 403 | Ownership violation |
 | `ValidationError` | 422 | Input validation failure |
+| `ArticleRejectedError` | 422 | An article to publish failed the publish checks; carries `issues` |
 | `EnqueueError` | 503 | Redis queue failure during article submission |
 
 Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `Vocabulary.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
@@ -425,6 +427,7 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
 | `AuthServicePort` | `port/inbound/auth.py` | `AuthService(repo)` | `register(email, password, name)`, `authenticate(email, password)` |
 | `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> LookupResult` |
+| `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
 | `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
@@ -644,6 +647,7 @@ All database entities and external services use hexagonal architecture. Persiste
 - `adapter/outbound/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
 - `bootstrap/api.py`, `bootstrap/worker.py`: Composition roots that build the services with real adapters (see [Composition Root](#composition-root-dependency-injection))
 - `services/article_submission_service.py`: `ArticleSubmissionService` (API-side: `submit_generation()` -- duplicate check, create, enqueue)
+- `services/publish_service.py`: `PublishService` -- checks an article with `GUIDE.check("publish", ...)`, puts the source line above it and saves it as completed. `publish_new()` for an article written outside generation (`POST /articles`, later MCP), `publish()` for an article that already exists (the worker's last step). A rejected article is not saved (`ArticleRejectedError`). No LLM call
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
 - `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
@@ -1351,7 +1355,7 @@ opad/
 │   │       ├── vocabulary.py    # Vocabulary, GrammaticalInfo, VocabularyCount, LookupResult, SenseResult
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
 │   │       ├── guide.py         # Guide, Rule, CheckResult (writing rules: guide text and checks)
-│   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError
+│   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError, ArticleRejectedError
 │   │
 │   ├── port/             # Port layer (hexagonal architecture)
 │   │   ├── inbound/                    # Service ports (ABC), implemented by services/
@@ -1360,6 +1364,7 @@ opad/
 │   │   │   ├── auth.py                 # AuthServicePort
 │   │   │   ├── dictionary.py           # DictionaryServicePort
 │   │   │   ├── news_search.py          # NewsSearchServicePort
+│   │   │   ├── publish.py              # PublishServicePort
 │   │   │   ├── token_usage.py          # TokenUsageServicePort
 │   │   │   └── vocabulary.py           # VocabularyServicePort
 │   │   └── outbound/
@@ -1449,6 +1454,7 @@ opad/
 │   ├── services/         # 서비스 계층 (business logic)
 │   │   ├── article_submission_service.py # Article submission (API-side: duplicate check, create, enqueue)
 │   │   ├── article_generation_service.py # Article generation (Worker-side: vocab filtering, generation, save)
+│   │   ├── publish_service.py     # Publish: check, source line, save as completed
 │   │   ├── dictionary_service.py  # Dictionary lookup orchestrator (Step 2 + full LLM fallback)
 │   │   ├── lemma_extraction.py    # Step 1: Lemma extraction (NLP for German, LLM for others)
 │   │   ├── sense_selection.py     # Step 3: Sense selection from dictionary entries via LLM
@@ -1465,7 +1471,7 @@ opad/
 | 폴더 | 역할 | 런타임 | 포트 |
 |------|------|--------|------|
 | `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
-| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
+| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, PublishServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
 | `server/bootstrap/` | Composition roots: `api.py` (`bootstrap_api`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
 | `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |

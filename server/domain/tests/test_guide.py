@@ -79,7 +79,7 @@ def test_rules_that_need_a_missing_level_or_length_are_left_out():
         assert "CEFR" not in GUIDE.text("rewrite", "German", level, "300")
 
 
-# ── check: formatting and vocabulary lists ──
+# ── check: formatting ──
 
 
 def test_an_empty_article_is_sent_back():
@@ -113,41 +113,6 @@ def test_blanks_spaced_marks_bullets_and_urls_are_not_formatting():
         "* erster Punkt\n* zweiter Punkt\n\nSiehe https://example.com/a_b_c und snake_case_name.",
     ):
         assert _check(text).ok, text
-
-
-def test_vocabulary_section_is_blocked():
-    for language, text in (
-        ("English", "Text.\n\n## Vocabulary\n\n- Hund: dog"),
-        ("English", "Text.\n\n### Key Vocabulary"),
-        ("English", "Text.\n\nKey vocabulary:\n- Hund"),
-        ("English", "Text.\n\n## New words"),
-        ("German", "Text.\n\nWortschatz:\n- Hund"),
-        ("German", "Text.\n\n## Wichtige Wörter"),
-        ("French", "Text.\n\n## Lexique"),
-        ("Korean", "본문.\n\n## 단어"),
-        ("Korean", "본문.\n\n## 주요 어휘"),
-    ):
-        result = _check(text, language=language)
-        assert len(result.issues) == 1 and "vocabulary list" in result.issues[0], (language, text)
-
-
-def test_an_english_title_is_caught_in_any_language():
-    assert not _check("Text.\n\n## Key Vocabulary", language="German").ok
-
-
-def test_titles_of_other_languages_are_not_looked_for():
-    assert _check("Text.\n\n## Lexique", language="German").ok
-
-
-def test_a_title_or_sentence_that_only_contains_a_vocabulary_word_is_fine():
-    for language, text in (
-        ("English", "# The Vocabulary of Climate Change\n\nText."),
-        ("German", "# Wie Kinder ihren Wortschatz erweitern\n\nText."),
-        ("Korean", "# 어휘력이 성적을 좌우한다\n\nText."),
-        ("English", "## New Words for a New Era\n\nText."),
-        ("German", "Kinder lernen neuen Wortschatz in der Schule."),
-    ):
-        assert _check(text, language=language).ok, text
 
 
 # ── check: length ──
@@ -199,3 +164,17 @@ def test_markdown_marks_are_not_counted_as_words():
 def test_no_length_means_no_length_check():
     result = _check("wort " * 5)
     assert result.ok and result.warnings == []
+
+
+# ── publish: what every saved article keeps ──
+
+
+def test_publish_blocks_an_empty_text_and_formatting():
+    assert not _check("", stage="publish").ok
+    assert not _check("Ein **fetter** Text.", stage="publish").ok
+
+
+def test_publish_does_not_check_the_length():
+    result = _check("# Titel\n\nKurz.", stage="publish", length="300")
+    assert result.issues == []
+    assert result.warnings == []

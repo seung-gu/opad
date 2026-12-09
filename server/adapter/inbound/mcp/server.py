@@ -35,7 +35,7 @@ def create_server(vocabulary: VocabularyServicePort) -> FastMCP:
             Stage,
             Field(
                 description="find: find a news article for a learner. rewrite: rewrite an article for a learner. "
-                "review: review a rewritten one"
+                "review: review a rewritten one. publish: what every article must keep to be saved"
             ),
         ],
         language: Language,

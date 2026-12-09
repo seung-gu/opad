@@ -52,6 +52,17 @@ class SourceInfo(BaseModel):
     author: str | None = None
     publication_date: str | None = None
 
+    def credit(self) -> str:
+        """The line put above a published article to say where it came from."""
+        line = self.source_name
+        if self.source_url:
+            line = f"[{self.source_name}]({self.source_url})"
+        if self.publication_date:
+            line += f" · {self.publication_date}"
+        if self.author:
+            line += f" · {self.author}"
+        return line
+
 
 @dataclass(frozen=True)
 class GenerationResult:

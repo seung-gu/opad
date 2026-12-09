@@ -9,7 +9,6 @@ against that.
 
 import re
 from collections.abc import Callable
-from functools import cache
 from string import Formatter
 from typing import Literal
 
@@ -17,9 +16,8 @@ from pydantic import BaseModel, ConfigDict
 
 from domain.model.article import Article
 from domain.model.cefr import Level
-from domain.model.language import ENGLISH, get_language
 
-Stage = Literal["find", "rewrite", "review"]
+Stage = Literal["find", "rewrite", "review", "publish"]
 Severity = Literal["issue", "warning"]
 
 
@@ -118,28 +116,6 @@ def _formatting(text: str, article: Article, value: float | None) -> str | None:
     return f"The text uses {', '.join(found)}. Write the body as plain text." if found else None
 
 
-@cache
-def _word_list_section(language: str) -> re.Pattern[str]:
-    """A line that is nothing but the title of a word list, as a heading or a label ("## Wortschatz", "Key vocabulary:").
-
-    Titles in the article's language and in English (the guide is in English, so a writer may title
-    the list in English). A title that only contains such a word ("# The Vocabulary of Climate
-    Change") is fine. Known limit: a word list without such a title ("- Hund: dog") is not caught.
-    """
-    own = get_language(language)
-    languages = [ENGLISH] if own in (None, ENGLISH) else [ENGLISH, own]
-    names = "|".join(re.escape(name) for lang in languages for name in lang.word_list_names)
-    modifiers = "|".join(re.escape(word) for lang in languages for word in lang.word_list_modifiers)
-    before = rf"(?:(?:{modifiers})[ \t]+)?" if modifiers else ""
-    return re.compile(rf"^[ \t]*(?:#{{1,6}}[ \t]*)?{before}(?:{names})[ \t]*:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
-
-
-def _vocabulary_list(text: str, article: Article, value: float | None) -> str | None:
-    if _word_list_section(article.inputs.language).search(text):
-        return "The text has a vocabulary list or glossary section. Remove it."
-    return None
-
-
 def _words(text: str) -> int:
     """Words in the text. Markdown marks (#, *, -) are not words."""
     return sum(1 for token in text.split() if any(char.isalnum() for char in token))
@@ -174,98 +150,96 @@ def _too_short(text: str, article: Article, value: float | None) -> str | None:
     return None
 
 
-FIND: frozenset[Stage] = frozenset({"find"})
-BOTH: frozenset[Stage] = frozenset({"rewrite", "review"})
-REWRITE: frozenset[Stage] = frozenset({"rewrite"})
-REVIEW: frozenset[Stage] = frozenset({"review"})
-
 GUIDE = Guide(
     rules=(
-        Rule(name="not_empty", stages=BOTH, check=_empty),
-        Rule(name="language", stages=BOTH, guide="Write the article in {language}."),
+        Rule(name="not_empty", stages={"rewrite", "review", "publish"}, check=_empty),
+        Rule(name="language", stages={"rewrite", "review"}, guide="Write the article in {language}."),
         Rule(
             name="level",
-            stages=REWRITE,
+            stages={"rewrite"},
             guide="Match CEFR level {level}: use {level_note}. "
             "Simplify sentence structures while keeping the original meaning and key information.",
         ),
-        Rule(name="fix", stages=REVIEW, guide="Fix grammar errors and sentences that do not flow well."),
+        Rule(name="fix", stages={"review"}, guide="Fix grammar errors and sentences that do not flow well."),
         Rule(
             name="level_words",
-            stages=REVIEW,
+            stages={"review"},
             guide="Replace vocabulary too difficult for CEFR level {level} with simpler words.",
         ),
         Rule(
             name="clear_errors_only",
-            stages=REVIEW,
+            stages={"review"},
             guide="Fix clear errors only. Do not rephrase the writer's stylistic choices, and keep the markdown structure.",
         ),
         Rule(
             name="length",
-            stages=BOTH,
+            stages={"rewrite", "review"},
             guide="Aim for about {length} words. If the article you were given is shorter, keep it short. "
             "Do not pad it to reach the target length.",
         ),
         # Length is held to the target when the article is rewritten. Review only fixes errors, and a
         # rewrite at the edge of the limit would leave it no room for a word more.
-        Rule(name="length_long", stages=REWRITE, check=_too_long, value=0.25),
-        Rule(name="length_short", stages=BOTH, check=_too_short, severity="warning", value=0.25),
+        Rule(name="length_long", stages={"rewrite"}, check=_too_long, value=0.25),
+        Rule(name="length_short", stages={"rewrite", "review"}, check=_too_short, severity="warning", value=0.25),
         Rule(
             name="facts",
-            stages=REWRITE,
+            stages={"rewrite"},
             guide="Never invent information that is not in the original article. Keep the main facts, context and details.",
         ),
         Rule(
             name="known_words",
-            stages=REWRITE,
+            stages={"rewrite"},
             guide="Call find_known_words and prefer those words where they fit naturally. Do not force words that do not fit.",
         ),
         Rule(
             name="engaging",
-            stages=REWRITE,
+            stages={"rewrite"},
             guide="Make the text engaging and educational, suitable as reading material for language learners.",
         ),
-        Rule(name="quotes", stages=BOTH, guide="Keep direct quotes from people exactly as they are written."),
+        Rule(
+            name="quotes",
+            stages={"rewrite", "review"},
+            guide="Keep direct quotes from people exactly as they are written.",
+        ),
         Rule(
             name="formatting",
-            stages=BOTH,
+            stages={"rewrite", "review", "publish"},
             guide="Structure the text with markdown headings. Write the body as plain text: "
             "no bold, italics, backticks or any other formatting to mark words.",
             check=_formatting,
         ),
         Rule(
             name="vocabulary_list",
-            stages=BOTH,
+            stages={"rewrite", "review", "publish"},
             guide="Do not add a vocabulary list, a key-words section or a glossary.",
-            check=_vocabulary_list,
         ),
         Rule(
             name="source_section",
-            stages=BOTH,
+            stages={"rewrite", "review"},
             guide="Do not write a source section or link the original article. It is added afterwards.",
         ),
         # find: no code checks. Whether the picked article was read is checked where it is picked
         # (FinderAgent), and articles under 200 words are refused when they are fetched (NewsSearchService).
-        Rule(name="query_language", stages=FIND, guide="Write search queries in {language}."),
+        Rule(name="query_language", stages={"find"}, guide="Write search queries in {language}."),
         Rule(
             name="read_candidates",
-            stages=FIND,
+            stages={"find"},
             guide="Read two or three promising results with fetch_article before you pick. "
             "A title alone does not show the level or the length.",
         ),
-        Rule(name="topic_first", stages=FIND, guide="Pick the article that fits the topic best."),
-        Rule(name="pick_level", stages=FIND, guide="Among those, prefer one close to CEFR level {level}."),
-        Rule(name="pick_length", stages=FIND, guide="Then prefer one close to about {length} words."),
+        Rule(name="topic_first", stages={"find"}, guide="Pick the article that fits the topic best."),
+        Rule(name="pick_level", stages={"find"}, guide="Among those, prefer one close to CEFR level {level}."),
+        Rule(name="pick_length", stages={"find"}, guide="Then prefer one close to about {length} words."),
         Rule(
             name="no_exact_match",
-            stages=FIND,
+            stages={"find"},
             guide="Level and length do not have to match: the article is rewritten afterwards.",
         ),
         Rule(
             name="one_subject",
-            stages=FIND,
+            stages={"find"},
             guide="Prefer an article about one subject. Avoid roundups of unrelated news.",
         ),
-        Rule(name="unopened", stages=FIND, guide="If an article cannot be opened, open another one."),
+        Rule(name="unopened", stages={"find"}, guide="If an article cannot be opened, open another one."),
     )
 )
