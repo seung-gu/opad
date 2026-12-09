@@ -9,7 +9,6 @@ against that.
 
 import re
 from collections.abc import Callable
-from functools import cache
 from string import Formatter
 from typing import Literal
 
@@ -17,7 +16,6 @@ from pydantic import BaseModel, ConfigDict
 
 from domain.model.article import Article
 from domain.model.cefr import Level
-from domain.model.language import ENGLISH, get_language
 
 Stage = Literal["find", "rewrite", "review"]
 Severity = Literal["issue", "warning"]
@@ -118,28 +116,6 @@ def _formatting(text: str, article: Article, value: float | None) -> str | None:
     return f"The text uses {', '.join(found)}. Write the body as plain text." if found else None
 
 
-@cache
-def _word_list_section(language: str) -> re.Pattern[str]:
-    """A line that is nothing but the title of a word list, as a heading or a label ("## Wortschatz", "Key vocabulary:").
-
-    Titles in the article's language and in English (the guide is in English, so a writer may title
-    the list in English). A title that only contains such a word ("# The Vocabulary of Climate
-    Change") is fine. Known limit: a word list without such a title ("- Hund: dog") is not caught.
-    """
-    own = get_language(language)
-    languages = [ENGLISH] if own in (None, ENGLISH) else [ENGLISH, own]
-    names = "|".join(re.escape(name) for lang in languages for name in lang.word_list_names)
-    modifiers = "|".join(re.escape(word) for lang in languages for word in lang.word_list_modifiers)
-    before = rf"(?:(?:{modifiers})[ \t]+)?" if modifiers else ""
-    return re.compile(rf"^[ \t]*(?:#{{1,6}}[ \t]*)?{before}(?:{names})[ \t]*:?[ \t]*$", re.IGNORECASE | re.MULTILINE)
-
-
-def _vocabulary_list(text: str, article: Article, value: float | None) -> str | None:
-    if _word_list_section(article.inputs.language).search(text):
-        return "The text has a vocabulary list or glossary section. Remove it."
-    return None
-
-
 def _words(text: str) -> int:
     """Words in the text. Markdown marks (#, *, -) are not words."""
     return sum(1 for token in text.split() if any(char.isalnum() for char in token))
@@ -236,7 +212,6 @@ GUIDE = Guide(
             name="vocabulary_list",
             stages={"rewrite", "review"},
             guide="Do not add a vocabulary list, a key-words section or a glossary.",
-            check=_vocabulary_list,
         ),
         Rule(
             name="source_section",
