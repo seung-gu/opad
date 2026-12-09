@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict
 from domain.model.article import Article
 from domain.model.cefr import Level
 
-Stage = Literal["find", "rewrite", "review"]
+Stage = Literal["find", "rewrite", "review", "publish"]
 Severity = Literal["issue", "warning"]
 
 
@@ -152,7 +152,7 @@ def _too_short(text: str, article: Article, value: float | None) -> str | None:
 
 GUIDE = Guide(
     rules=(
-        Rule(name="not_empty", stages={"rewrite", "review"}, check=_empty),
+        Rule(name="not_empty", stages={"rewrite", "review", "publish"}, check=_empty),
         Rule(name="language", stages={"rewrite", "review"}, guide="Write the article in {language}."),
         Rule(
             name="level",
@@ -203,14 +203,14 @@ GUIDE = Guide(
         ),
         Rule(
             name="formatting",
-            stages={"rewrite", "review"},
+            stages={"rewrite", "review", "publish"},
             guide="Structure the text with markdown headings. Write the body as plain text: "
             "no bold, italics, backticks or any other formatting to mark words.",
             check=_formatting,
         ),
         Rule(
             name="vocabulary_list",
-            stages={"rewrite", "review"},
+            stages={"rewrite", "review", "publish"},
             guide="Do not add a vocabulary list, a key-words section or a glossary.",
         ),
         Rule(

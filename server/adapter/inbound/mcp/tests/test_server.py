@@ -96,7 +96,7 @@ def test_get_guide_takes_the_length_as_a_number(server):
 
 def test_get_guide_rejects_an_unknown_stage(server):
     with pytest.raises(ToolError):
-        _call(server, "get_guide", {"stage": "publish", "language": "German"})
+        _call(server, "get_guide", {"stage": "translate", "language": "German"})
 
 
 def test_find_known_words_reads_the_user_from_meta(server):

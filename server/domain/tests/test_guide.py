@@ -164,3 +164,17 @@ def test_markdown_marks_are_not_counted_as_words():
 def test_no_length_means_no_length_check():
     result = _check("wort " * 5)
     assert result.ok and result.warnings == []
+
+
+# ── publish: what every saved article keeps ──
+
+
+def test_publish_blocks_an_empty_text_and_formatting():
+    assert not _check("", stage="publish").ok
+    assert not _check("Ein **fetter** Text.", stage="publish").ok
+
+
+def test_publish_does_not_check_the_length():
+    result = _check("# Titel\n\nKurz.", stage="publish", length="300")
+    assert result.issues == []
+    assert result.warnings == []
