@@ -636,6 +636,30 @@ export interface components {
             tokens: number;
         };
         /**
+         * PublishRejectedResponse
+         * @description Body of the 400 a rejected article gets.
+         */
+        PublishRejectedResponse: {
+            detail: components["schemas"]["PublishRejection"];
+        };
+        /**
+         * PublishRejection
+         * @description What the publish checks found in a rejected article; nothing was saved.
+         */
+        PublishRejection: {
+            /**
+             * Error
+             * @default rejected
+             * @constant
+             */
+            error: "rejected";
+            /**
+             * Issues
+             * @description What to fix, one sentence each
+             */
+            issues: string[];
+        };
+        /**
          * PublishRequest
          * @description Request model for publishing an article as it is, without generating it.
          */
@@ -1201,6 +1225,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArticleResponse"];
+                };
+            };
+            /** @description Rejected by the publish checks */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishRejectedResponse"];
                 };
             };
             /** @description Validation Error */

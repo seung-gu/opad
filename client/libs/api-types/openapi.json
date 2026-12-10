@@ -454,6 +454,43 @@
         "title": "OperationUsage",
         "type": "object"
       },
+      "PublishRejectedResponse": {
+        "description": "Body of the 400 a rejected article gets.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PublishRejection"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PublishRejectedResponse",
+        "type": "object"
+      },
+      "PublishRejection": {
+        "description": "What the publish checks found in a rejected article; nothing was saved.",
+        "properties": {
+          "error": {
+            "const": "rejected",
+            "default": "rejected",
+            "title": "Error",
+            "type": "string"
+          },
+          "issues": {
+            "description": "What to fix, one sentence each",
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "issues"
+        ],
+        "title": "PublishRejection",
+        "type": "object"
+      },
       "PublishRequest": {
         "description": "Request model for publishing an article as it is, without generating it.",
         "properties": {
@@ -1580,6 +1617,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishRejectedResponse"
+                }
+              }
+            },
+            "description": "Rejected by the publish checks"
           },
           "422": {
             "content": {

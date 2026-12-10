@@ -12,6 +12,7 @@ from adapter.inbound.api.models import (
     GenerateRequest,
     GenerateResponse,
     JobResponse,
+    PublishRejectedResponse,
     PublishRequest,
     UserResponse,
     VocabularyResponse,
@@ -122,7 +123,12 @@ async def list_articles(
     return ArticleListResponse(articles=article_responses, total=result.total, skip=skip, limit=limit)
 
 
-@router.post("", response_model=ArticleResponse, status_code=201)
+@router.post(
+    "",
+    response_model=ArticleResponse,
+    status_code=201,
+    responses={400: {"model": PublishRejectedResponse, "description": "Rejected by the publish checks"}},
+)
 async def publish_article(
     request: PublishRequest,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -134,7 +140,7 @@ async def publish_article(
             current_user.id, request.content, request.language, request.source, request.level
         )
     except ArticleRejectedError as e:
-        raise HTTPException(status_code=422, detail={"error": "rejected", "issues": e.issues})
+        raise HTTPException(status_code=400, detail={"error": "rejected", "issues": e.issues})
     except DomainError as e:
         raise HTTPException(status_code=503, detail=str(e))
     return ArticleResponse(**_build_article_response(article))

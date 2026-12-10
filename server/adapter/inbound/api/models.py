@@ -1,6 +1,7 @@
 """Pydantic models for API request/response."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -68,6 +69,19 @@ class PublishRequest(BaseModel):
         if source and not source.source_name.strip():
             raise ValueError("source.source_name must not be empty")
         return source
+
+
+class PublishRejection(BaseModel):
+    """What the publish checks found in a rejected article; nothing was saved."""
+
+    error: Literal["rejected"] = "rejected"
+    issues: list[str] = Field(..., description="What to fix, one sentence each")
+
+
+class PublishRejectedResponse(BaseModel):
+    """Body of the 400 a rejected article gets."""
+
+    detail: PublishRejection
 
 
 class JobResponse(BaseModel):

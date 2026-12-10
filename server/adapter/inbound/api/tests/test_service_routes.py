@@ -141,10 +141,10 @@ class TestPublishRoute(ServiceRouteTestCase):
         self.assertEqual(article.user_id, "user-1")
         self.assertEqual(article.content, "SWR\n\n" + PUBLISH["content"])
 
-    def test_a_rejected_article_is_422_with_what_to_fix(self):
+    def test_a_rejected_article_is_400_with_what_to_fix(self):
         response = self.client.post("/articles", json={**PUBLISH, "content": "Ein **fetter** Text."})
 
-        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.status_code, 400)
         detail = response.json()["detail"]
         self.assertEqual(detail["error"], "rejected")
         self.assertEqual(len(detail["issues"]), 1)

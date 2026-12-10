@@ -332,7 +332,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 **Response** (201): the saved article, in the `GET /articles/{article_id}` shape.
 
-**Response** (422 - Rejected): nothing was saved.
+**Response** (400 - Rejected): nothing was saved.
 ```json
 {
   "detail": {
