@@ -11,15 +11,12 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from adapter.inbound.api.api_services import ApiServices
-from adapter.inbound.api.dependencies import get_services
+from adapter.inbound.api.dependencies import get_dictionary_service
 from adapter.inbound.api.error import auth_errors, llm_error, llm_errors, server_errors, unavailable_errors
-from adapter.inbound.api.models import (
-    SearchRequest,
-    SearchResponse,
-    UserResponse,
-)
+from adapter.inbound.api.models.user import UserResponse
+from adapter.inbound.api.models.vocabulary import SearchRequest, SearchResponse
 from adapter.inbound.api.security import get_current_user_required
+from port.inbound.dictionary import DictionaryServicePort
 from port.outbound.llm import LLMError
 
 logger = logging.getLogger(__name__)
@@ -35,7 +32,7 @@ router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    dictionary: DictionaryServicePort = Depends(get_dictionary_service),
 ):
     """Search for word definition and lemma using hybrid approach.
 
@@ -48,7 +45,7 @@ async def search_word(
     Requires authentication to prevent API abuse.
     """
     try:
-        result = await services.dictionary.lookup(
+        result = await dictionary.lookup(
             word=request.word,
             sentence=request.sentence,
             language=request.language,

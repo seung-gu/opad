@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
 from adapter.inbound.api.error import article_errors, auth_errors, unavailable_errors
-from adapter.inbound.api.models import TokenUsageResponse, TokenUsageSummary, UserResponse
+from adapter.inbound.api.models.usage import TokenUsageResponse, TokenUsageSummary
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.token_usage import TokenUsageRepository

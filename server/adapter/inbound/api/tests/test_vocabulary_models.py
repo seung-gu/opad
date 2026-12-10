@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
-from adapter.inbound.api.models import (
+from adapter.inbound.api.models.vocabulary import (
     Conjugations,
     SearchResponse,
     VocabularyCountResponse,

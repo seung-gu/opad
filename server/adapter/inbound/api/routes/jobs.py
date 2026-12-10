@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.dependencies import get_job_queue
 from adapter.inbound.api.error import job_errors
-from adapter.inbound.api.models import JobResponse
+from adapter.inbound.api.models.article import JobResponse
 from port.outbound.job_queue import JobQueuePort
 
 logger = logging.getLogger(__name__)

@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
 from adapter.inbound.api.dependencies import get_user_repo
-from adapter.inbound.api.models import UserResponse
+from adapter.inbound.api.models.user import UserResponse
 from domain.model.user import User
 from port.outbound.repository.user import UserRepository
 

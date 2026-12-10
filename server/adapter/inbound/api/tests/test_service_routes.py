@@ -1,24 +1,26 @@
-"""Routes that go through ApiServices: register, login, article generation and publishing.
+"""Routes that go through a service: register, login, article generation and publishing.
 
-get_services is overridden with real services on fake adapters, so these tests catch a route
-that calls its service with the wrong arguments.
+Each service getter is overridden with the real service on fake adapters, so these tests catch a
+route that calls its service with the wrong arguments.
 """
 
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import create_autospec
 
 from fastapi.testclient import TestClient
 
-from adapter.inbound.api.api_services import ApiServices
-from adapter.inbound.api.dependencies import get_article_repo, get_services
+from adapter.inbound.api.dependencies import (
+    get_article_repo,
+    get_article_submission_service,
+    get_auth_service,
+    get_publish_service,
+)
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models import UserResponse
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.job_queue import FakeJobQueueAdapter
 from adapter.outbound.fake.user_repository import FakeUserRepository
-from port.inbound.dictionary import DictionaryServicePort
 from services.article_submission_service import ArticleSubmissionService
 from services.auth_service import AuthService
 from services.publish_service import PublishService
@@ -33,13 +35,11 @@ class ServiceRouteTestCase(unittest.TestCase):
         self.users = FakeUserRepository()
         self.articles = FakeArticleRepository()
         self.job_queue = FakeJobQueueAdapter()
-        services = ApiServices(
-            auth=AuthService(self.users),
-            dictionary=create_autospec(DictionaryServicePort, instance=True),
-            article_submission=ArticleSubmissionService(self.articles, self.job_queue),
-            publish=PublishService(self.articles),
+        app.dependency_overrides[get_auth_service] = lambda: AuthService(self.users)
+        app.dependency_overrides[get_article_submission_service] = lambda: ArticleSubmissionService(
+            self.articles, self.job_queue
         )
-        app.dependency_overrides[get_services] = lambda: services
+        app.dependency_overrides[get_publish_service] = lambda: PublishService(self.articles)
         self.client = TestClient(app)
 
     def tearDown(self):

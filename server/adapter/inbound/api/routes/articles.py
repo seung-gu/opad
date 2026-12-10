@@ -4,8 +4,12 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from adapter.inbound.api.api_services import ApiServices
-from adapter.inbound.api.dependencies import get_article_repo, get_services, get_vocab_repo
+from adapter.inbound.api.dependencies import (
+    get_article_repo,
+    get_article_submission_service,
+    get_publish_service,
+    get_vocab_repo,
+)
 from adapter.inbound.api.error import (
     article_errors,
     auth_errors,
@@ -13,20 +17,22 @@ from adapter.inbound.api.error import (
     publish_errors,
     unavailable_errors,
 )
-from adapter.inbound.api.models import (
+from adapter.inbound.api.models.article import (
     ArticleListResponse,
     ArticleResponse,
-    DuplicateArticle,
     GenerateRequest,
     GenerateResponse,
     JobResponse,
     PublishRequest,
-    UserResponse,
-    VocabularyResponse,
 )
+from adapter.inbound.api.models.error import DuplicateArticle
+from adapter.inbound.api.models.user import UserResponse
+from adapter.inbound.api.models.vocabulary import VocabularyResponse
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import ArticleRejectedError, DomainError, DuplicateArticleError, EnqueueError
+from port.inbound.article_submission import ArticleSubmissionServicePort
+from port.inbound.publish import PublishServicePort
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.vocabulary import VocabularyRepository
 
@@ -134,13 +140,11 @@ async def list_articles(
 async def publish_article(
     request: PublishRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    publish: PublishServicePort = Depends(get_publish_service),
 ):
     """Save an article as it is, after the checks every saved article passes. No duplicate check."""
     try:
-        article = services.publish.publish_new(
-            current_user.id, request.content, request.language, request.source, request.level
-        )
+        article = publish.publish_new(current_user.id, request.content, request.language, request.source, request.level)
     except ArticleRejectedError as e:
         raise HTTPException(status_code=400, detail={"error": "rejected", "issues": e.issues})
     except DomainError as e:
@@ -157,7 +161,7 @@ async def generate_article(
     request: GenerateRequest,
     force: bool = False,
     current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    article_submission: ArticleSubmissionServicePort = Depends(get_article_submission_service),
 ):
     """Create article and start generation (unified endpoint)."""
     inputs = ArticleInputs(
@@ -168,7 +172,7 @@ async def generate_article(
     )
 
     try:
-        article = services.article_submission.submit_generation(inputs, current_user.id, force)
+        article = article_submission.submit_generation(inputs, current_user.id, force)
     except DuplicateArticleError as e:
         existing_job = None
         if e.job_data:

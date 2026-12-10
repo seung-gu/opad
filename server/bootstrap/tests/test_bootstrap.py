@@ -1,4 +1,4 @@
-"""bootstrap_api and bootstrap_worker build the services with the real adapters, without connecting."""
+"""The API service builders and bootstrap_worker build the services with the real adapters, without connecting."""
 
 from unittest.mock import MagicMock
 
@@ -8,30 +8,44 @@ from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepos
 from adapter.outbound.mongodb.user_repository import MongoUserRepository
 from adapter.outbound.redis_job_queue import RedisJobQueueAdapter
 from adapter.outbound.stanza import StanzaAdapter
-from bootstrap.api import bootstrap_api, get_nlp
+from bootstrap.api import (
+    build_article_submission_service,
+    build_auth_service,
+    build_dictionary_service,
+    build_publish_service,
+    get_nlp,
+)
 from bootstrap.worker import bootstrap_worker
 from services.article_generation_service import ArticleGenerationService
 from services.article_submission_service import ArticleSubmissionService
 from services.auth_service import AuthService
 from services.dictionary_service import DictionaryService
+from services.publish_service import PublishService
 from services.token_usage_service import TokenUsageService
 from services.vocabulary_service import VocabularyService
 
 
-def test_bootstrap_api_builds_services_with_real_adapters():
-    services = bootstrap_api(MagicMock())
+def test_api_service_builders_use_real_adapters():
+    auth = build_auth_service(MagicMock())
+    assert isinstance(auth, AuthService)
+    assert isinstance(auth.repo, MongoUserRepository)
 
-    assert isinstance(services.auth, AuthService)
-    assert isinstance(services.auth.repo, MongoUserRepository)
-    assert isinstance(services.dictionary, DictionaryService)
-    assert isinstance(services.dictionary.nlp, StanzaAdapter)
-    assert isinstance(services.dictionary.token_usage_repo, MongoTokenUsageRepository)
-    assert isinstance(services.article_submission, ArticleSubmissionService)
-    assert isinstance(services.article_submission.job_queue, RedisJobQueueAdapter)
+    dictionary = build_dictionary_service(MagicMock())
+    assert isinstance(dictionary, DictionaryService)
+    assert isinstance(dictionary.nlp, StanzaAdapter)
+    assert isinstance(dictionary.token_usage_repo, MongoTokenUsageRepository)
+
+    article_submission = build_article_submission_service(MagicMock())
+    assert isinstance(article_submission, ArticleSubmissionService)
+    assert isinstance(article_submission.job_queue, RedisJobQueueAdapter)
+
+    publish = build_publish_service(MagicMock())
+    assert isinstance(publish, PublishService)
+    assert isinstance(publish.repo, MongoArticleRepository)
 
 
-def test_bootstrap_api_keeps_one_nlp_per_process():
-    assert bootstrap_api(MagicMock()).dictionary.nlp is bootstrap_api(MagicMock()).dictionary.nlp is get_nlp()
+def test_dictionary_service_keeps_one_nlp_per_process():
+    assert build_dictionary_service(MagicMock()).nlp is build_dictionary_service(MagicMock()).nlp is get_nlp()
 
 
 def test_bootstrap_worker_builds_loop_dependencies_with_real_adapters():
@@ -48,8 +62,8 @@ def test_bootstrap_worker_builds_loop_dependencies_with_real_adapters():
     assert isinstance(service.token_usage, TokenUsageService)
 
 
-def test_bootstrap_api_keeps_one_job_queue_per_process():
+def test_article_submission_service_keeps_one_job_queue_per_process():
     from adapter.inbound.api.dependencies import get_job_queue
 
-    first = bootstrap_api(MagicMock()).article_submission.job_queue
-    assert first is bootstrap_api(MagicMock()).article_submission.job_queue is get_job_queue()
+    first = build_article_submission_service(MagicMock()).job_queue
+    assert first is build_article_submission_service(MagicMock()).job_queue is get_job_queue()

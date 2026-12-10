@@ -12,12 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.dependencies import get_vocab_repo
 from adapter.inbound.api.error import auth_errors, server_errors, unavailable_errors, vocabulary_errors
-from adapter.inbound.api.models import (
-    UserResponse,
-    VocabularyCountResponse,
-    VocabularyRequest,
-    VocabularyResponse,
-)
+from adapter.inbound.api.models.user import UserResponse
+from adapter.inbound.api.models.vocabulary import VocabularyCountResponse, VocabularyRequest, VocabularyResponse
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.errors import PermissionDeniedError
 from domain.model.vocabulary import GrammaticalInfo, Vocabulary

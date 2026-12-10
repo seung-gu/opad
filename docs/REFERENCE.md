@@ -247,7 +247,7 @@ generateResponse.status === 409  ← Response handling!
 
 #### Articles
 
-> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes `ApiServices` (`get_services`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation, article publishing) receive `ApiServices` via `Depends(get_services)` and call the service through its inbound port. Article generation is delegated to `services.article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
+> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes a service getter (`get_auth_service`, `get_dictionary_service`, `get_article_submission_service`, `get_publish_service`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation, article publishing) receive only the inbound port they call. Article generation is delegated to `article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
 
 - **GET** `/articles` - List articles with filters (status, language, level) and pagination
 - **POST** `/articles` - Publish an article as it is (checked, not generated)
@@ -324,7 +324,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### POST /articles
 
-**Description**: Save an article as it is, without generating it. Delegates to `services.publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
+**Description**: Save an article as it is, without generating it. Delegates to `publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
 
 **Auth**: Required (JWT)
 
@@ -365,7 +365,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### POST /articles/generate
 
-**Description**: Create article and start generation (unified endpoint). Delegates to `services.article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
+**Description**: Create article and start generation (unified endpoint). Delegates to `article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
 
 **Auth**: Required (JWT)
 
@@ -1489,19 +1489,19 @@ print(f"Response: {content}")
 
 **Integration Example** (Dictionary API):
 ```python
-from adapter.inbound.api.dependencies import get_services
-from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_dictionary_service
+from port.inbound.dictionary import DictionaryServicePort
 
 @router.post("/search")
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    dictionary: DictionaryServicePort = Depends(get_dictionary_service),
 ):
     # DictionaryService already holds DictionaryPort, LLMPort, NLPPort and
     # TokenUsageRepository (built in bootstrap/api.py), so only request data is passed.
     # Token usage is tracked per LLM call internally by the service
-    result = await services.dictionary.lookup(
+    result = await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
@@ -2068,7 +2068,7 @@ for agent_name, stats in result.get_agent_usage():
 
 ### Conjugations Model
 
-**File**: `server/adapter/inbound/api/models.py:12-21`
+**File**: `server/adapter/inbound/api/models/vocabulary.py:10-27`
 
 **Purpose**: Store verb conjugation forms across tenses (present, past, perfect).
 
@@ -2118,7 +2118,7 @@ if isinstance(v, Conjugations):
 
 ### VocabularyRequest Model
 
-**File**: `server/adapter/inbound/api/models.py:91-117`
+**File**: `server/adapter/inbound/api/models/vocabulary.py:59-87`
 
 **Purpose**: Request model for adding vocabulary with automatic type conversion.
 

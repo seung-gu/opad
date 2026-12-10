@@ -3,7 +3,7 @@
 import unittest
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -11,7 +11,7 @@ from pytest import approx
 
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models import UserResponse
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.token_usage_repository import FakeTokenUsageRepository
@@ -281,13 +281,9 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        from adapter.inbound.api.api_services import ApiServices
-        from adapter.inbound.api.dependencies import get_services
+        from adapter.inbound.api.dependencies import get_dictionary_service
         from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
         from adapter.outbound.fake.llm import FakeLLMAdapter
-        from port.inbound.article_submission import ArticleSubmissionServicePort
-        from port.inbound.auth import AuthServicePort
-        from port.inbound.publish import PublishServicePort
         from services.dictionary_service import DictionaryService
 
         self.client = TestClient(app)
@@ -299,12 +295,9 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             updated_at=datetime.now(timezone.utc),
             provider="email",
         )
-        self._get_services = get_services
-        self._services = lambda token_repo: ApiServices(
-            auth=create_autospec(AuthServicePort, instance=True),
-            dictionary=DictionaryService(FakeDictionaryAdapter(), FakeLLMAdapter(), token_usage_repo=token_repo),
-            article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
-            publish=create_autospec(PublishServicePort, instance=True),
+        self._get_dictionary_service = get_dictionary_service
+        self._dictionary = lambda token_repo: DictionaryService(
+            FakeDictionaryAdapter(), FakeLLMAdapter(), token_usage_repo=token_repo
         )
         self.mock_repo = MagicMock()
 
@@ -315,7 +308,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
     def _setup_overrides(self):
         """Set up common dependency overrides."""
         app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
-        app.dependency_overrides[self._get_services] = lambda: self._services(self.mock_repo)
+        app.dependency_overrides[self._get_dictionary_service] = lambda: self._dictionary(self.mock_repo)
 
     @patch("services.dictionary_service.DictionaryService.lookup")
     def test_dictionary_search_calls_lookup_with_user_id(self, mock_lookup):
@@ -391,7 +384,7 @@ class TestTokenUsageResponseModel(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        from adapter.inbound.api.models import TokenUsageResponse
+        from adapter.inbound.api.models.usage import TokenUsageResponse
 
         self.TokenUsageResponse = TokenUsageResponse
         self.now = datetime.now(timezone.utc)
@@ -603,7 +596,7 @@ class TestTokenUsageResponseConstruction(unittest.TestCase):
         """Set up test fixtures."""
         from pydantic import ValidationError
 
-        from adapter.inbound.api.models import TokenUsageResponse
+        from adapter.inbound.api.models.usage import TokenUsageResponse
 
         self.TokenUsageResponse = TokenUsageResponse
         self.ValidationError = ValidationError
