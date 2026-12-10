@@ -1,12 +1,17 @@
 name: CI
 
 # PR checks. ruff (in Backend CI) and API types repeat .pre-commit-config.yaml for commits made without the hook.
+# Also runs weekly on main, so a change in an outside API the tests call (the dictionary API) shows up
+# without a PR. A failed scheduled run emails whoever last changed the schedule.
 on:
   pull_request:
   push:
     branches:
       - dev
       - main
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -163,6 +168,34 @@ jobs:
             git log --oneline --merges "$BASE..HEAD"
             exit 1
           fi
+
+  keepalive:
+    # GitHub turns off a scheduled workflow after a stretch with no commits on the default branch,
+    # and main only moves on releases. Push a dated marker when main has been quiet for 41 days.
+    # GITHUB_TOKEN cannot get past the main rulesets on a personal repo; a deploy key can, as both
+    # rulesets let deploy keys bypass. This job is the only one given the key.
+    name: Keepalive
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ssh-key: ${{ secrets.KEEPALIVE_DEPLOY_KEY }}
+      - name: Push a marker if main has been quiet for 41 days
+        run: |
+          quiet_days=$(( ($(date +%s) - $(git log -1 --format=%ct)) / 86400 ))
+          if [ "$quiet_days" -lt 41 ]; then
+            echo "Last commit on main was $quiet_days days ago"
+            exit 0
+          fi
+          date -u +%F > .github/liveness.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/liveness.txt
+          # skip ci: a push run would share this run's concurrency group and cancel it mid-test
+          git commit -m "chore: keep scheduled CI alive after $quiet_days quiet days [skip ci]"
+          git push origin HEAD:main
 
   all-checks: # the only check the ruleset requires; add new jobs to needs
     name: all-checks
