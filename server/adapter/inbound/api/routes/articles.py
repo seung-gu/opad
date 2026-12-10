@@ -12,12 +12,14 @@ from adapter.inbound.api.models import (
     GenerateRequest,
     GenerateResponse,
     JobResponse,
+    PublishRejectedResponse,
+    PublishRequest,
     UserResponse,
     VocabularyResponse,
 )
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.article import Article, ArticleInputs, ArticleStatus
-from domain.model.errors import DomainError, DuplicateArticleError, EnqueueError
+from domain.model.errors import ArticleRejectedError, DomainError, DuplicateArticleError, EnqueueError
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.vocabulary import VocabularyRepository
 
@@ -42,6 +44,7 @@ def _build_article_response(article: Article) -> dict:
         "level": article.inputs.level,
         "length": article.inputs.length,
         "topic": article.inputs.topic,
+        "start": article.inputs.start,
         "status": article.status.value if isinstance(article.status, ArticleStatus) else article.status,
         "created_at": formatted_time,
         "user_id": article.user_id,
@@ -118,6 +121,29 @@ async def list_articles(
     )
 
     return ArticleListResponse(articles=article_responses, total=result.total, skip=skip, limit=limit)
+
+
+@router.post(
+    "",
+    response_model=ArticleResponse,
+    status_code=201,
+    responses={400: {"model": PublishRejectedResponse, "description": "Rejected by the publish checks"}},
+)
+async def publish_article(
+    request: PublishRequest,
+    current_user: UserResponse = Depends(get_current_user_required),
+    services: ApiServices = Depends(get_services),
+):
+    """Save an article as it is, after the checks every saved article passes. No duplicate check."""
+    try:
+        article = services.publish.publish_new(
+            current_user.id, request.content, request.language, request.source, request.level
+        )
+    except ArticleRejectedError as e:
+        raise HTTPException(status_code=400, detail={"error": "rejected", "issues": e.issues})
+    except DomainError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return ArticleResponse(**_build_article_response(article))
 
 
 @router.post("/generate", response_model=GenerateResponse)

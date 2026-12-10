@@ -4,10 +4,9 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
-from server.domain.model.article import ArticleStatus
 
-# Type definitions for vocabulary metadata
-CEFRLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+from domain.model.article import ArticleStatus, SourceInfo
+from domain.model.cefr import Level
 
 
 class Conjugations(BaseModel):
@@ -35,9 +34,11 @@ class ArticleResponse(BaseModel):
 
     id: str = Field(..., description="Article ID")
     language: str
-    level: CEFRLevel
-    length: str
-    topic: str
+    level: str | None = None
+    # Empty when the article was published as it is (start "publish"), not generated.
+    length: str | None = None
+    topic: str | None = None
+    start: str = Field(..., description="The step the article started at: find, rewrite or publish")
     status: ArticleStatus = Field(..., description="Article status")
     created_at: datetime
     user_id: str | None = Field(None, description="User ID for multi-user support")
@@ -49,9 +50,38 @@ class GenerateRequest(BaseModel):
     """Request model for generating article."""
 
     language: str
-    level: CEFRLevel
+    level: Level
     length: str
     topic: str
+
+
+class PublishRequest(BaseModel):
+    """Request model for publishing an article as it is, without generating it."""
+
+    content: str = Field(..., min_length=1, max_length=50_000, description="The article in markdown, title first")
+    language: str
+    level: Level | None = None
+    source: SourceInfo | None = Field(None, description="Where the article came from; shown above it")
+
+    @field_validator("source")
+    @classmethod
+    def source_has_a_name(cls, source: SourceInfo | None) -> SourceInfo | None:
+        if source and not source.source_name.strip():
+            raise ValueError("source.source_name must not be empty")
+        return source
+
+
+class PublishRejection(BaseModel):
+    """What the publish checks found in a rejected article; nothing was saved."""
+
+    error: Literal["rejected"] = "rejected"
+    issues: list[str] = Field(..., description="What to fix, one sentence each")
+
+
+class PublishRejectedResponse(BaseModel):
+    """Body of the 400 a rejected article gets."""
+
+    detail: PublishRejection
 
 
 class JobResponse(BaseModel):
@@ -110,7 +140,7 @@ class SearchResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
 
@@ -129,7 +159,7 @@ class VocabularyRequest(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: dict | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
     @field_validator("conjugations", mode="before")
@@ -163,7 +193,7 @@ class VocabularyResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
 
@@ -187,7 +217,7 @@ class VocabularyCountResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender from most recent entry")
     phonetics: str | None = Field(None, description="IPA pronunciation from most recent entry")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations from most recent entry")
-    level: CEFRLevel | None = Field(None, description="CEFR level from most recent entry")
+    level: Level | None = Field(None, description="CEFR level from most recent entry")
     examples: list[str] | None = Field(None, description="Example sentences from most recent entry")
 
 

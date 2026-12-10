@@ -287,6 +287,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
         from adapter.outbound.fake.llm import FakeLLMAdapter
         from port.inbound.article_submission import ArticleSubmissionServicePort
         from port.inbound.auth import AuthServicePort
+        from port.inbound.publish import PublishServicePort
         from services.dictionary_service import DictionaryService
 
         self.client = TestClient(app)
@@ -303,6 +304,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
             auth=create_autospec(AuthServicePort, instance=True),
             dictionary=DictionaryService(FakeDictionaryAdapter(), FakeLLMAdapter(), token_usage_repo=token_repo),
             article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
+            publish=create_autospec(PublishServicePort, instance=True),
         )
         self.mock_repo = MagicMock()
 

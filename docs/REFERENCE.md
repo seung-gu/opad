@@ -247,9 +247,10 @@ generateResponse.status === 409  ← Response handling!
 
 #### Articles
 
-> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes `ApiServices` (`get_services`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation) receive `ApiServices` via `Depends(get_services)` and call the service through its inbound port. Article generation is delegated to `services.article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
+> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes `ApiServices` (`get_services`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation, article publishing) receive `ApiServices` via `Depends(get_services)` and call the service through its inbound port. Article generation is delegated to `services.article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
 
 - **GET** `/articles` - List articles with filters (status, language, level) and pagination
+- **POST** `/articles` - Publish an article as it is (checked, not generated)
 - **POST** `/articles/generate` - Create article and start generation (unified endpoint)
 - **GET** `/articles/{article_id}` - Get article metadata
 - **DELETE** `/articles/{article_id}` - Soft delete article (marks status='deleted')
@@ -305,6 +306,47 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 ## Detailed API Endpoint Documentation
 
 ### Articles Endpoints
+
+#### POST /articles
+
+**Description**: Save an article as it is, without generating it. Delegates to `services.publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
+
+**Auth**: Required (JWT)
+
+**Request**:
+```json
+{
+  "content": "# Title\n\nThe article in markdown.",
+  "language": "string",
+  "level": "A1|A2|B1|B2|C1|C2|null",
+  "source": {
+    "title": "string",
+    "source_name": "string",
+    "source_url": "string|null",
+    "author": "string|null",
+    "publication_date": "string|null"
+  }
+}
+```
+`level` and `source` are optional. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
+
+**Response** (201): the saved article, in the `GET /articles/{article_id}` shape.
+
+**Response** (400 - Rejected): nothing was saved.
+```json
+{
+  "detail": {
+    "error": "rejected",
+    "issues": ["The text uses bold (**word**). Write the body as plain text."]
+  }
+}
+```
+
+**Response** (422): `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
+
+**Response** (503): the article could not be saved.
+
+---
 
 #### POST /articles/generate
 
@@ -374,9 +416,10 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
     {
       "id": "uuid",
       "language": "string",
-      "level": "A1|A2|B1|B2|C1|C2",
-      "length": "string",
-      "topic": "string",
+      "level": "A1|A2|B1|B2|C1|C2|null",
+      "length": "string|null",
+      "topic": "string|null",
+      "start": "find|rewrite|publish",
       "status": "running|completed|failed|deleted",
       "created_at": "2025-01-28T12:34:56+00:00",
       "user_id": "uuid",
@@ -408,9 +451,10 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 {
   "id": "uuid",
   "language": "string",
-  "level": "A1|A2|B1|B2|C1|C2",
-  "length": "string",
-  "topic": "string",
+  "level": "A1|A2|B1|B2|C1|C2|null",
+  "length": "string|null",
+  "topic": "string|null",
+  "start": "find|rewrite|publish",
   "status": "running|completed|failed|deleted",
   "created_at": "2025-01-28T12:34:56+00:00",
   "user_id": "uuid",
@@ -1644,6 +1688,23 @@ class ArticleSubmissionService(ArticleSubmissionServicePort):
         _enqueue_job(self.job_queue, self.repo, article)
         return article
 ```
+
+### PublishService
+
+**Module**: `server/services/publish_service.py`
+
+**`PublishService`** (implements `PublishServicePort`): checks an article, puts the source line above it and saves it as completed. No LLM call.
+```python
+class PublishService(PublishServicePort):
+    def __init__(self, repo: ArticleRepository): ...
+
+    def publish_new(self, user_id, content, language, source=None, level=None) -> Article:
+        """An article written outside generation (POST /articles). Saved with start="publish"."""
+
+    def publish(self, article, content, source) -> Article:
+        """An article that already exists, such as the one the worker made. publish_new calls it too."""
+```
+Both raise `ArticleRejectedError` (with `issues`; nothing saved) when `GUIDE.check("publish", content, article)` finds an issue, and `DomainError` when the save fails.
 
 ### ArticleGenerationService (Worker-side)
 

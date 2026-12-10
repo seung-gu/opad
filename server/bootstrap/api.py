@@ -26,6 +26,7 @@ from port.outbound.nlp import NLPPort
 from services.article_submission_service import ArticleSubmissionService
 from services.auth_service import AuthService
 from services.dictionary_service import DictionaryService
+from services.publish_service import PublishService
 
 
 @lru_cache(maxsize=1)
@@ -50,4 +51,5 @@ def bootstrap_api(db: Database) -> ApiServices:
             token_usage_repo=MongoTokenUsageRepository(db),
         ),
         article_submission=ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue()),
+        publish=PublishService(MongoArticleRepository(db)),
     )

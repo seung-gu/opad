@@ -408,7 +408,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 | `DuplicateArticleError` | 409 | Carries `article_id` + `job_data` for 409 response |
 | `PermissionDeniedError` | 403 | Ownership violation |
 | `ValidationError` | 422 | Input validation failure |
-| `ArticleRejectedError` | 422 | An article to publish failed the publish checks; carries `issues` |
+| `ArticleRejectedError` | 400 | An article to publish failed the publish checks; carries `issues` |
 | `EnqueueError` | 503 | Redis queue failure during article submission |
 
 Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `Vocabulary.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
@@ -573,6 +573,7 @@ In-memory adapters for unit testing. No external dependencies required.
 | `auth` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
 | `dictionary` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
 | `article_submission` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+| `publish` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
 
 `get_nlp()` returns the `StanzaAdapter` through `@lru_cache(maxsize=1)`, so the German pipeline (~349MB) loads once per process. The API `lifespan` calls `get_nlp().preload()` at startup. `shared_job_queue()` does the same for `RedisJobQueueAdapter`, which keeps one Redis client and reconnects on its own; `dependencies.get_job_queue()` returns the same instance.
 
