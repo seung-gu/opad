@@ -8,6 +8,13 @@ from pydantic import BaseModel, EmailStr
 
 from adapter.inbound.api.api_services import ApiServices
 from adapter.inbound.api.dependencies import get_services
+from adapter.inbound.api.error import (
+    auth_errors,
+    login_errors,
+    register_errors,
+    server_errors,
+    unavailable_errors,
+)
 from adapter.inbound.api.models import UserResponse
 from adapter.inbound.api.security import create_access_token, get_current_user_required
 from domain.model.errors import DomainError, DuplicateError, ValidationError
@@ -39,7 +46,12 @@ class AuthResponse(BaseModel):
     user: dict
 
 
-@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={**unavailable_errors(), **register_errors(), **server_errors()},
+)
 async def register(request: RegisterRequest, services: ApiServices = Depends(get_services)):
     """Register a new user."""
     try:
@@ -58,7 +70,7 @@ async def register(request: RegisterRequest, services: ApiServices = Depends(get
     return AuthResponse(token=token, user=user_response)
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=AuthResponse, responses={**unavailable_errors(), **login_errors()})
 async def login(request: LoginRequest, services: ApiServices = Depends(get_services)):
     """Login user and return JWT token."""
     try:
@@ -73,7 +85,7 @@ async def login(request: LoginRequest, services: ApiServices = Depends(get_servi
     return AuthResponse(token=token, user=user_response)
 
 
-@router.get("/me")
+@router.get("/me", responses={**auth_errors(), **unavailable_errors()})
 async def get_me(current_user: UserResponse = Depends(get_current_user_required)):
     """Get current authenticated user info."""
     user_dict = current_user.model_dump()

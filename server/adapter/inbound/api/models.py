@@ -71,6 +71,12 @@ class PublishRequest(BaseModel):
         return source
 
 
+class ErrorResponse(BaseModel):
+    """Body of an error response whose detail is a sentence."""
+
+    detail: str = Field(..., description="What failed")
+
+
 class PublishRejection(BaseModel):
     """What the publish checks found in a rejected article; nothing was saved."""
 
@@ -104,6 +110,21 @@ class GenerateResponse(BaseModel):
     job_id: str = Field(..., description="Job ID for tracking")
     article_id: str = Field(..., description="Article ID")
     message: str = Field(..., description="Status message")
+
+
+class DuplicateArticle(BaseModel):
+    """An article with the same inputs was made in the last 24 hours."""
+
+    error: str
+    message: str
+    existing_job: JobResponse | None = Field(None, description="The job that made it, if still known")
+    article_id: str
+
+
+class DuplicateArticleResponse(BaseModel):
+    """Body of the 409 a duplicate article generation gets."""
+
+    detail: DuplicateArticle
 
 
 class ArticleListResponse(BaseModel):

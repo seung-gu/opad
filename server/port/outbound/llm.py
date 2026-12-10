@@ -14,7 +14,7 @@ class LLMTimeoutError(LLMError):
 
 
 class LLMRateLimitError(LLMError):
-    """LLM provider rate limit exceeded."""
+    """LLM provider rate limit exceeded, or the provider is overloaded. May pass if tried again later."""
 
 
 class LLMAuthError(LLMError):
