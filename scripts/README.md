@@ -16,6 +16,12 @@
     Usage: PYTHONPATH=server uv run python scripts/benchmark_entry_selection.py
            PYTHONPATH=server uv run python scripts/benchmark_entry_selection.py --language German --limit 10
   ────────────────────────────────────────
+  파일: benchmark_sense_selection.py
+  역할: 2단계 sense 선택 벤치마크 (이슈 #246). 단어장이 sense(entry.sense) 단위로 묶을 때 LLM이 맞는 sense를 고르는지 확인.
+    뜻이 여럿인 독일어 10개·영어 3개 단어의 문장 56개에 정답 sense를 붙여 두고, 실제 사전 API와 운영 모델로 select_best_sense를 불러 비교.
+    정답률, 같은 sense 문장이 다른 sense로 간 경우, LLM 실패로 기본값을 쓴 횟수를 보여 줌. 사전 내용이 바뀌어 정답 번호가 틀어지면 알림.
+    Usage: PYTHONPATH=server uv run python scripts/benchmark_sense_selection.py
+  ────────────────────────────────────────
   파일: test_dictionary_agent.py
   역할: Agent 방식 벤치마크. LLM이 tool use로 사전 API를 직접 호출하는 접근법 테스트. 여러 모델(gemini/gpt/haiku) 비교, 로그 파일 생성. 이슈 #81 코멘트의
     벤치마크 결과가 이 스크립트에서 나온 것
@@ -29,6 +35,7 @@
   요약하면 dictionary 서비스의 각 단계를 독립적으로 검증하는 구조:
   - test_reduced_prompt → 1단계 (lemma 추출)
   - benchmark_entry_selection → 2단계 (entry+sense+subsense 선택, X.Y.Z 포맷)
+  - benchmark_sense_selection → 2단계 (단어장 카드 단위인 sense를 맞게 고르는지, 정답 비교)
   - test_hybrid_dictionary → 전체 파이프라인
   - test_dictionary_agent → 대안 아키텍처 비교
   - test_token_usage → 인프라 유틸 검증

@@ -10,7 +10,6 @@ import json
 import logging
 import os
 from collections import Counter
-from dataclasses import asdict
 from datetime import datetime, timezone
 
 import redis
@@ -81,7 +80,7 @@ class RedisJobQueueAdapter:
             "job_id": article.job_id,
             "article_id": article.id,
             "user_id": article.user_id,
-            "inputs": asdict(article.inputs),
+            "inputs": article.inputs.model_dump(),
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 

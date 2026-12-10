@@ -39,7 +39,11 @@ export interface paths {
          */
         get: operations["list_articles_articles_get"];
         put?: never;
-        post?: never;
+        /**
+         * Publish Article
+         * @description Save an article as it is, after the checks every saved article passes. No duplicate check.
+         */
+        post: operations["publish_article_articles_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -432,13 +436,18 @@ export interface components {
             /** Language */
             language: string;
             /** Length */
-            length: string;
+            length?: string | null;
             /** Level */
-            level: string;
+            level?: string | null;
+            /**
+             * Start
+             * @description The step the article started at: find, rewrite or publish
+             */
+            start: string;
             /** @description Article status */
             status: components["schemas"]["ArticleStatus"];
             /** Topic */
-            topic: string;
+            topic?: string | null;
             /**
              * User Id
              * @description User ID for multi-user support
@@ -503,6 +512,38 @@ export interface components {
             tokens: number;
         };
         /**
+         * DuplicateArticle
+         * @description An article with the same inputs was made in the last 24 hours.
+         */
+        DuplicateArticle: {
+            /** Article Id */
+            article_id: string;
+            /** Error */
+            error: string;
+            /** @description The job that made it, if still known */
+            existing_job?: components["schemas"]["JobResponse"] | null;
+            /** Message */
+            message: string;
+        };
+        /**
+         * DuplicateArticleResponse
+         * @description Body of the 409 a duplicate article generation gets.
+         */
+        DuplicateArticleResponse: {
+            detail: components["schemas"]["DuplicateArticle"];
+        };
+        /**
+         * ErrorResponse
+         * @description Body of an error response whose detail is a sentence.
+         */
+        ErrorResponse: {
+            /**
+             * Detail
+             * @description What failed
+             */
+            detail: string;
+        };
+        /**
          * GenerateRequest
          * @description Request model for generating article.
          */
@@ -511,8 +552,11 @@ export interface components {
             language: string;
             /** Length */
             length: string;
-            /** Level */
-            level: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
             /** Topic */
             topic: string;
         };
@@ -624,6 +668,47 @@ export interface components {
             tokens: number;
         };
         /**
+         * PublishRejectedResponse
+         * @description Body of the 400 a rejected article gets.
+         */
+        PublishRejectedResponse: {
+            detail: components["schemas"]["PublishRejection"];
+        };
+        /**
+         * PublishRejection
+         * @description What the publish checks found in a rejected article; nothing was saved.
+         */
+        PublishRejection: {
+            /**
+             * Error
+             * @default rejected
+             * @constant
+             */
+            error: "rejected";
+            /**
+             * Issues
+             * @description What to fix, one sentence each
+             */
+            issues: string[];
+        };
+        /**
+         * PublishRequest
+         * @description Request model for publishing an article as it is, without generating it.
+         */
+        PublishRequest: {
+            /**
+             * Content
+             * @description The article in markdown, title first
+             */
+            content: string;
+            /** Language */
+            language: string;
+            /** Level */
+            level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
+            /** @description Where the article came from; shown above it */
+            source?: components["schemas"]["SourceInfo"] | null;
+        };
+        /**
          * RegisterRequest
          * @description Request model for user registration.
          */
@@ -705,6 +790,22 @@ export interface components {
              * @description All words in sentence belonging to this lemma (e.g., for separable verbs)
              */
             related_words?: string[] | null;
+        };
+        /**
+         * SourceInfo
+         * @description Source metadata from the original news article.
+         */
+        SourceInfo: {
+            /** Author */
+            author?: string | null;
+            /** Publication Date */
+            publication_date?: string | null;
+            /** Source Name */
+            source_name: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * TokenUsageResponse
@@ -1106,7 +1207,7 @@ export interface operations {
             query?: {
                 skip?: number;
                 limit?: number;
-                status?: string | null;
+                status?: components["schemas"]["ArticleStatus"] | null;
                 language?: string | null;
                 level?: string | null;
             };
@@ -1125,6 +1226,15 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1132,6 +1242,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publish_article_articles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticleResponse"];
+                };
+            };
+            /** @description Rejected by the publish checks; nothing was saved */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishRejectedResponse"];
+                };
+            };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1160,6 +1339,24 @@ export interface operations {
                     "application/json": components["schemas"]["GenerateResponse"];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An article with the same inputs was made in the last 24 hours. Send force=true to make it again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateArticleResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1167,6 +1364,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1191,6 +1397,33 @@ export interface operations {
                     "application/json": components["schemas"]["ArticleResponse"];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article, or its content, was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1198,6 +1431,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1222,6 +1464,33 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article, or its content, was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1229,6 +1498,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1253,6 +1531,33 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article, or its content, was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1260,6 +1565,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1284,6 +1598,33 @@ export interface operations {
                     "application/json": components["schemas"]["VocabularyResponse"][];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article, or its content, was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1291,6 +1632,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1317,6 +1667,15 @@ export interface operations {
                     "application/json": components["schemas"]["AuthResponse"];
                 };
             };
+            /** @description Wrong email or password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1324,6 +1683,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1344,6 +1712,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1370,6 +1756,24 @@ export interface operations {
                     "application/json": components["schemas"]["AuthResponse"];
                 };
             };
+            /** @description The password is too weak */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The email is already registered */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1377,6 +1781,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1403,6 +1825,15 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResponse"];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1410,6 +1841,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The LLM failed, for example its key is wrong */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The LLM did not respond in time. Try again later */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1436,6 +1903,15 @@ export interface operations {
                     "application/json": components["schemas"]["VocabularyCountResponse"][];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1443,6 +1919,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1467,6 +1952,33 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1474,6 +1986,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1500,6 +2021,15 @@ export interface operations {
                     "application/json": components["schemas"]["VocabularyResponse"];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1507,6 +2037,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1551,6 +2099,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobResponse"];
                 };
             };
+            /** @description The job was not found or has expired */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1580,6 +2137,24 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     get_article_usage_usage_articles__article_id__get: {
@@ -1602,6 +2177,33 @@ export interface operations {
                     "application/json": components["schemas"]["TokenUsageResponse"][];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The article, or its content, was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1609,6 +2211,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -1634,6 +2245,15 @@ export interface operations {
                     "application/json": components["schemas"]["TokenUsageSummary"];
                 };
             };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1641,6 +2261,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

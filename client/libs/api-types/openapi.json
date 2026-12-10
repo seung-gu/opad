@@ -44,11 +44,30 @@
             "type": "string"
           },
           "length": {
-            "title": "Length",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
           },
           "level": {
-            "title": "Level",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "start": {
+            "description": "The step the article started at: find, rewrite or publish",
+            "title": "Start",
             "type": "string"
           },
           "status": {
@@ -56,8 +75,15 @@
             "description": "Article status"
           },
           "topic": {
-            "title": "Topic",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
           },
           "user_id": {
             "anyOf": [
@@ -75,9 +101,7 @@
         "required": [
           "id",
           "language",
-          "level",
-          "length",
-          "topic",
+          "start",
           "status",
           "created_at"
         ],
@@ -215,6 +239,69 @@
         "title": "DailyUsage",
         "type": "object"
       },
+      "DuplicateArticle": {
+        "description": "An article with the same inputs was made in the last 24 hours.",
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "existing_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that made it, if still known"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message",
+          "article_id"
+        ],
+        "title": "DuplicateArticle",
+        "type": "object"
+      },
+      "DuplicateArticleResponse": {
+        "description": "Body of the 409 a duplicate article generation gets.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/DuplicateArticle"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "DuplicateArticleResponse",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "description": "Body of an error response whose detail is a sentence.",
+        "properties": {
+          "detail": {
+            "description": "What failed",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
       "GenerateRequest": {
         "description": "Request model for generating article.",
         "properties": {
@@ -227,6 +314,14 @@
             "type": "string"
           },
           "level": {
+            "enum": [
+              "A1",
+              "A2",
+              "B1",
+              "B2",
+              "C1",
+              "C2"
+            ],
             "title": "Level",
             "type": "string"
           },
@@ -422,6 +517,95 @@
         "title": "OperationUsage",
         "type": "object"
       },
+      "PublishRejectedResponse": {
+        "description": "Body of the 400 a rejected article gets.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/PublishRejection"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "PublishRejectedResponse",
+        "type": "object"
+      },
+      "PublishRejection": {
+        "description": "What the publish checks found in a rejected article; nothing was saved.",
+        "properties": {
+          "error": {
+            "const": "rejected",
+            "default": "rejected",
+            "title": "Error",
+            "type": "string"
+          },
+          "issues": {
+            "description": "What to fix, one sentence each",
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "issues"
+        ],
+        "title": "PublishRejection",
+        "type": "object"
+      },
+      "PublishRequest": {
+        "description": "Request model for publishing an article as it is, without generating it.",
+        "properties": {
+          "content": {
+            "description": "The article in markdown, title first",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A1",
+                  "A2",
+                  "B1",
+                  "B2",
+                  "C1",
+                  "C2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the article came from; shown above it"
+          }
+        },
+        "required": [
+          "content",
+          "language"
+        ],
+        "title": "PublishRequest",
+        "type": "object"
+      },
       "RegisterRequest": {
         "description": "Request model for user registration.",
         "properties": {
@@ -607,6 +791,58 @@
           "definition"
         ],
         "title": "SearchResponse",
+        "type": "object"
+      },
+      "SourceInfo": {
+        "description": "Source metadata from the original news article.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source_name"
+        ],
+        "title": "SourceInfo",
         "type": "object"
       },
       "TokenUsageResponse": {
@@ -1349,7 +1585,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ArticleStatus"
                 },
                 {
                   "type": "null"
@@ -1400,6 +1636,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1409,6 +1655,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1417,6 +1673,81 @@
           }
         ],
         "summary": "List Articles",
+        "tags": [
+          "articles"
+        ]
+      },
+      "post": {
+        "description": "Save an article as it is, after the checks every saved article passes. No duplicate check.",
+        "operationId": "publish_article_articles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishRejectedResponse"
+                }
+              }
+            },
+            "description": "Rejected by the publish checks; nothing was saved"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Article",
         "tags": [
           "articles"
         ]
@@ -1459,6 +1790,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateArticleResponse"
+                }
+              }
+            },
+            "description": "An article with the same inputs was made in the last 24 hours. Send force=true to make it again"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1468,6 +1819,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1505,6 +1866,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article, or its content, was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1514,6 +1905,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1551,6 +1952,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article, or its content, was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1560,6 +1991,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1597,6 +2038,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article, or its content, was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1606,6 +2077,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1649,6 +2130,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article, or its content, was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1658,6 +2169,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1696,6 +2217,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Wrong email or password"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1705,6 +2236,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "summary": "Login",
@@ -1725,6 +2266,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1763,6 +2324,26 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The password is too weak"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The email is already registered"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1772,6 +2353,26 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "summary": "Register",
@@ -1805,6 +2406,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1814,6 +2425,46 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The LLM failed, for example its key is wrong"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The LLM did not respond in time. Try again later"
           }
         },
         "security": [
@@ -1884,6 +2535,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1893,6 +2554,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1930,6 +2601,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1939,6 +2640,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -1977,6 +2688,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1986,6 +2707,26 @@
               }
             },
             "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -2045,6 +2786,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The job was not found or has expired"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2074,6 +2825,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -2117,6 +2888,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The article, or its content, was not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2126,6 +2927,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [
@@ -2170,6 +2981,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2179,6 +3000,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
           }
         },
         "security": [

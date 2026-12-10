@@ -1,6 +1,5 @@
 """MongoDB implementation of ArticleRepository."""
 
-from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from logging import getLogger
 
@@ -13,7 +12,6 @@ from domain.model.article import (
     ArticleInputs,
     Articles,
     ArticleStatus,
-    EditRecord,
     SourceInfo,
 )
 from domain.model.cefr import Level
@@ -59,10 +57,6 @@ class MongoArticleRepository:
         if doc.get("source"):
             source = SourceInfo(**doc["source"])
 
-        edit_history = []
-        for rec in doc.get("edit_history", []):
-            edit_history.append(EditRecord(**rec))
-
         return Article(
             id=doc["_id"],
             inputs=ArticleInputs(**doc["inputs"]),
@@ -72,9 +66,7 @@ class MongoArticleRepository:
             user_id=doc.get("user_id"),
             job_id=doc.get("job_id"),
             content=doc.get("content"),
-            started_at=doc.get("started_at"),
             source=source,
-            edit_history=edit_history,
         )
 
     # ── write operations ─────────────────────────────────────
@@ -83,15 +75,13 @@ class MongoArticleRepository:
         """Save entire Article (upsert)."""
         try:
             doc = {
-                "inputs": asdict(article.inputs),
+                "inputs": article.inputs.model_dump(),
                 "status": article.status.value,
                 "updated_at": article.updated_at,
                 "user_id": article.user_id,
                 "job_id": article.job_id,
                 "content": article.content,
-                "started_at": article.started_at,
-                "source": asdict(article.source) if article.source else None,
-                "edit_history": [asdict(r) for r in article.edit_history],
+                "source": article.source.model_dump() if article.source else None,
             }
 
             self.collection.update_one(
@@ -203,7 +193,7 @@ class MongoArticleRepository:
             cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
 
             query = {
-                "inputs": asdict(inputs),
+                "inputs": inputs.model_dump(),
                 "created_at": {"$gte": cutoff},
                 "user_id": user_id,
             }

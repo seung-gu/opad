@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Literal
+
+from pydantic import BaseModel, ConfigDict
 
 from domain.model.cefr import Level
 
@@ -23,9 +25,10 @@ class ArticleStatus(str, Enum):
     DELETED = "deleted"
 
 
-@dataclass(frozen=True)
-class ArticleInputs:
+class ArticleInputs(BaseModel):
     """Input parameters for article generation."""
+
+    model_config = ConfigDict(frozen=True)
 
     language: str
     level: Level | None = None
@@ -38,9 +41,10 @@ class ArticleInputs:
 # ── Value Objects ────────────────────────────────────────
 
 
-@dataclass(frozen=True)
-class SourceInfo:
+class SourceInfo(BaseModel):
     """Source metadata from the original news article."""
+
+    model_config = ConfigDict(frozen=True)
 
     title: str
     source_name: str
@@ -48,14 +52,16 @@ class SourceInfo:
     author: str | None = None
     publication_date: str | None = None
 
-
-@dataclass(frozen=True)
-class EditRecord:
-    """Record of a sentence edited during the review process."""
-
-    original: str
-    replaced: str
-    rationale: str
+    def credit(self) -> str:
+        """The line put above a published article to say where it came from."""
+        line = self.source_name
+        if self.source_url:
+            line = f"[{self.source_name}]({self.source_url})"
+        if self.publication_date:
+            line += f" · {self.publication_date}"
+        if self.author:
+            line += f" · {self.author}"
+        return line
 
 
 @dataclass(frozen=True)
@@ -64,16 +70,18 @@ class GenerationResult:
 
     content: str
     source: SourceInfo
-    edit_history: list[EditRecord]
     agent_usage: list[tuple[str, LLMCallResult]]
 
 
 # ── Article Domain Model ─────────────────────────────────
 
 
-@dataclass
-class Article:
-    """Domain model representing an article."""
+class Article(BaseModel):
+    """The reading material a user asked for, from the request to the finished text.
+
+    content holds the text of the moment: the text the user gave (or nothing), then the news
+    article found, the rewrite, and finally the reviewed text the user reads.
+    """
 
     id: str
     inputs: ArticleInputs
@@ -84,9 +92,7 @@ class Article:
     user_id: str | None = None
     job_id: str | None = None
     content: str | None = None
-    started_at: datetime | None = None
     source: SourceInfo | None = None
-    edit_history: list[EditRecord] = field(default_factory=list)
 
     # ── factory ───────────────────────────────────────────
 
@@ -124,18 +130,11 @@ class Article:
         self.content = content
         self.source = source
 
-    def complete(
-        self,
-        content: str,
-        source: SourceInfo | None = None,
-        edit_history: list[EditRecord] | None = None,
-    ) -> None:
+    def complete(self, content: str, source: SourceInfo | None = None) -> None:
         """Mark article as completed with generated content."""
         self.content = content
         self.status = ArticleStatus.COMPLETED
         self.source = source
-        if edit_history is not None:
-            self.edit_history = edit_history
         self.updated_at = datetime.now(timezone.utc)
 
     def fail(self) -> None:

@@ -1,13 +1,10 @@
-"""Pydantic models for API request/response."""
+"""API request and response models for the dictionary search and saved vocabulary."""
 
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
-from server.domain.model.article import ArticleStatus
 
-# Type definitions for vocabulary metadata
-CEFRLevel = Literal["A1", "A2", "B1", "B2", "C1", "C2"]
+from domain.model.cefr import Level
 
 
 class Conjugations(BaseModel):
@@ -28,61 +25,6 @@ class Conjugations(BaseModel):
             v is not None
             for v in (self.present, self.past, self.participle, self.auxiliary, self.genitive, self.plural)
         )
-
-
-class ArticleResponse(BaseModel):
-    """Response model for article."""
-
-    id: str = Field(..., description="Article ID")
-    language: str
-    level: str
-    length: str
-    topic: str
-    status: ArticleStatus = Field(..., description="Article status")
-    created_at: datetime
-    user_id: str | None = Field(None, description="User ID for multi-user support")
-    job_id: str | None = Field(None, description="Job ID for progress tracking")
-    inputs: dict | None = Field(None, description="Structured input parameters")
-
-
-class GenerateRequest(BaseModel):
-    """Request model for generating article."""
-
-    language: str
-    level: str
-    length: str
-    topic: str
-
-
-class JobResponse(BaseModel):
-    """Response model for job status."""
-
-    id: str = Field(..., description="Job ID")
-    article_id: str | None = Field(None, description="Associated article ID")
-    status: str = Field(..., description="Job status: queued, running, completed, failed")
-    progress: int = Field(0, ge=0, le=100, description="Progress percentage")
-    message: str | None = Field(None, description="Status message")
-    created_at: datetime | None = Field(None, description="Job creation timestamp")
-    updated_at: datetime | None = Field(None, description="Last update timestamp")
-    error: str | None = Field(None, description="Error message if failed")
-    # Note: started_at is not currently tracked in Redis
-
-
-class GenerateResponse(BaseModel):
-    """Response model for generate endpoint (only returned when generation actually starts)."""
-
-    job_id: str = Field(..., description="Job ID for tracking")
-    article_id: str = Field(..., description="Article ID")
-    message: str = Field(..., description="Status message")
-
-
-class ArticleListResponse(BaseModel):
-    """Response model for article list with pagination."""
-
-    articles: list[ArticleResponse]
-    total: int = Field(..., description="Total number of articles matching filters")
-    skip: int = Field(..., description="Number of articles skipped")
-    limit: int = Field(..., description="Maximum number of articles returned")
 
 
 class SearchRequest(BaseModel):
@@ -110,7 +52,7 @@ class SearchResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
 
@@ -129,7 +71,7 @@ class VocabularyRequest(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: dict | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
     @field_validator("conjugations", mode="before")
@@ -163,7 +105,7 @@ class VocabularyResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender: der/die/das, le/la, el/la")
     phonetics: str | None = Field(None, description="IPA pronunciation (e.g., /hʊnt/)")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations by tense")
-    level: CEFRLevel | None = Field(None, description="CEFR level (A1-C2)")
+    level: Level | None = Field(None, description="CEFR level (A1-C2)")
     examples: list[str] | None = Field(None, description="Example sentences from dictionary")
 
 
@@ -187,62 +129,5 @@ class VocabularyCountResponse(BaseModel):
     gender: str | None = Field(None, description="Grammatical gender from most recent entry")
     phonetics: str | None = Field(None, description="IPA pronunciation from most recent entry")
     conjugations: Conjugations | None = Field(None, description="Verb conjugations from most recent entry")
-    level: CEFRLevel | None = Field(None, description="CEFR level from most recent entry")
+    level: Level | None = Field(None, description="CEFR level from most recent entry")
     examples: list[str] | None = Field(None, description="Example sentences from most recent entry")
-
-
-class UserResponse(BaseModel):
-    """User model for API responses and authentication."""
-
-    id: str = Field(..., description="User ID (MongoDB _id)")
-    email: str = Field(..., description="User email")
-    name: str = Field(..., description="Display name")
-    created_at: datetime = Field(..., description="Account creation timestamp")
-    updated_at: datetime = Field(..., description="Last update timestamp")
-    last_login: datetime | None = Field(None, description="Last login timestamp")
-    provider: str = Field("email", description="Authentication provider")
-
-
-# Token Usage Models
-class OperationUsage(BaseModel):
-    """Token usage breakdown by operation type."""
-
-    tokens: int = Field(..., description="Total tokens used for this operation")
-    cost: float = Field(..., description="Total cost in USD for this operation")
-    count: int = Field(..., description="Number of API calls for this operation")
-
-
-class DailyUsage(BaseModel):
-    """Token usage for a single day."""
-
-    date: str = Field(..., description="Date in YYYY-MM-DD format")
-    tokens: int = Field(..., description="Total tokens used on this day")
-    cost: float = Field(..., description="Total cost in USD on this day")
-
-
-class TokenUsageSummary(BaseModel):
-    """Summary of user's token usage over a time period."""
-
-    total_tokens: int = Field(..., description="Total tokens used")
-    total_cost: float = Field(..., description="Total estimated cost in USD")
-    by_operation: dict[str, OperationUsage] = Field(
-        default_factory=dict, description="Usage breakdown by operation type (dictionary_search, article_generation)"
-    )
-    daily_usage: list[DailyUsage] = Field(
-        default_factory=list, description="Daily usage breakdown sorted by date ascending"
-    )
-
-
-class TokenUsageResponse(BaseModel):
-    """Single token usage response."""
-
-    id: str = Field(..., description="Usage record ID")
-    user_id: str = Field(..., description="User ID who incurred the usage")
-    operation: str = Field(..., description="Operation type: dictionary_search or article_generation")
-    model: str = Field(..., description="Model name used")
-    prompt_tokens: int = Field(..., description="Number of input tokens")
-    completion_tokens: int = Field(..., description="Number of output tokens")
-    total_tokens: int = Field(..., description="Total tokens (prompt + completion)")
-    estimated_cost: float = Field(..., description="Estimated cost in USD")
-    metadata: dict = Field(default_factory=dict, description="Additional metadata")
-    created_at: datetime = Field(..., description="Timestamp of the API call")

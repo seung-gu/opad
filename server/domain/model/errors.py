@@ -25,6 +25,14 @@ class ValidationError(DomainError):
     """Input violates a business validation rule."""
 
 
+class ArticleRejectedError(ValidationError):
+    """An article to publish breaks the rules every saved article keeps. Nothing was saved."""
+
+    def __init__(self, issues: list[str]):
+        self.issues = issues
+        super().__init__("Article rejected: " + "; ".join(issues))
+
+
 class DuplicateArticleError(DuplicateError):
     """Duplicate article detected within the dedup window."""
 

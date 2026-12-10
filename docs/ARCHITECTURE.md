@@ -107,7 +107,7 @@ sequenceDiagram
     Worker->>CrewAI: generator.generate() via ArticleGeneratorPort
     CrewAI-->>Worker: GenerationResult (domain DTO)
 
-    Worker->>Worker: article.complete(content, source, edit_history)
+    Worker->>Worker: article.complete(content, source)
     Worker->>MongoDB: repo.save(article)
     Worker->>Redis: job_queue.update_status(completed)
 ```
@@ -137,7 +137,7 @@ sequenceDiagram
 | **Worker** | **CrewAI** | Function Call (via ArticleGeneratorPort / CrewAIArticleGenerator) | Article 생성 |
 | **Worker** | **MongoDB** | (via Repository adapters) | Article content 저장 (ArticleRepository), Token usage 저장 (TokenUsageRepository) |
 
-**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 `get_services()`로 서비스를 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
+**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 서비스별 getter(`get_auth_service()` 등)로 쓰는 서비스 하나만 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
 
 ### Redis 데이터 구조
 
@@ -321,7 +321,7 @@ API Service (FastAPI :8001)        Worker Service
     lemma_extraction / sense_selection (module functions)
 
 Domain
-  Article (+ SourceInfo, EditRecord, GenerationResult) / ArticleInputs / Articles
+  Article (+ SourceInfo, GenerationResult) / ArticleInputs / Articles / Guide (+ Rule, CheckResult)
   JobContext / CEFRLevel / LLMCallResult / TokenUsage / Vocabulary / Errors
 
 Outbound Ports (Protocol)
@@ -345,22 +345,22 @@ A legend box at the bottom of the diagram summarizes the three edge categories.
 
 ### Domain Models (`server/domain/model/`)
 
-All domain models are plain Python dataclasses with no database dependencies.
+Domain models have no database dependencies. Most are plain Python dataclasses; `Article`, `ArticleInputs`, `SourceInfo`, `Guide`, `Rule` and `CheckResult` are pydantic `BaseModel`s, and the rest follow in #235.
 
 #### Article (`domain/model/article.py`)
 
 Rich Domain Model with factory (`create()`), state transitions (`complete()`, `fail()`, `delete()`), and query methods (`is_deleted`, `has_content`, `is_owned_by()`).
 
-- **`Article`** — Mutable entity representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`.
+- **`Article`** — Mutable entity (pydantic `BaseModel`) representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`. `content` is one slot for the text of the moment: the text the user gave (or nothing), then the news article found, the rewrite, and the reviewed text the user reads. Earlier texts are not kept.
 - **`ArticleStatus`** — Enum (`RUNNING`, `COMPLETED`, `FAILED`, `DELETED`). Extends `str` for JSON serialization.
 - **`ArticleInputs`** — Frozen value object holding generation parameters (`language`, `level`, `length`, `topic`, `start`). `start` is the step the article starts at (`find`, `rewrite` or `publish`), `find` by default. Only `language` is required, since an article that starts at `rewrite` or `publish` has no topic.
-- **`SourceInfo`**, **`EditRecord`** — Frozen value objects preserving article provenance from CrewAI output.
+- **`SourceInfo`** — Frozen value object (pydantic `BaseModel`) for where an article came from. `credit()` builds the line put above a published article, e.g. `[SWR](https://...) · 25. November 2026 · Anna Weber`, leaving out what is not known.
 - **`GenerationResult`** — Framework-agnostic DTO returned by `ArticleGeneratorPort`, decoupling CrewAI output from domain. `agent_usage` is typed as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter converts raw framework data to domain objects (including cost calculation via `litellm.cost_per_token()`) before returning.
 - **`Articles`** — Collection wrapper for paginated results (replaces raw `tuple[list, int]`).
 
 #### JobContext (`domain/model/job.py`)
 
-Typed container for job queue data, replacing raw dict passing. `from_dict()` validates and converts queue data once at dequeue time. Provides `log_extra` property for structured logging.
+Typed container for job queue data, replacing raw dict passing. `from_dict()` validates and converts queue data once at dequeue time (a missing `level` is read as no level). Provides `log_extra` property for structured logging.
 
 The same module defines `JobStatus = Literal["queued", "running", "completed", "failed"]`, the values `JobQueuePort.update_status()` accepts. `JobResponse.status` in the API stays `str`, because it returns whatever Redis holds.
 
@@ -387,9 +387,16 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 - **`LLMCallResult`** — Frozen value object from a single LLM API call. Fields: `model`, `prompt_tokens`, `completion_tokens`, `total_tokens`, `estimated_cost`, `provider`.
 - **`TokenUsage`** — Entity tracking who used how many tokens for which operation. Persisted by adapter. Provides `from_llm_result()` factory classmethod that creates a `TokenUsage` record from an `LLMCallResult`, setting ID, timestamps, and mapping fields automatically. Used by both dictionary service (per-step tracking) and token usage service (per-agent tracking).
 
-#### Writing (`domain/model/writing.py`)
+#### Guide (`domain/model/guide.py`)
 
-- **`CheckResult`** — Frozen pydantic `BaseModel`, the result of `WritingServicePort.check_article()`. `issues` block the article, `warnings` do not; `ok` is `True` when `issues` is empty.
+The writing rules, in one list that both tells a writer what to do and checks what was written. The agents and Claude over MCP read the same guide.
+
+- **`Rule`** — One rule as data: `name`, `stages` (`find`, `rewrite`, `review`, `publish`), `guide` (the sentence a writer is given, a template over `{language}`, `{level}`, `{level_note}`, `{length}`), `check` (a function, when code can verify the rule), `severity` (`issue` sends the text back to its writer, `warning` is only reported) and `value` (the rule's threshold).
+- **`Guide`** — The list of rules (`GUIDE`). `text(stage, language, level, length)` builds one stage's guide, leaving out rules whose template needs a value the request lacks. `check(stage, text, article)` runs that stage's checks on text about to replace `article.content`; since the content is still the text before, checks compare against it.
+- **`CheckResult`** — Frozen result of a check: `issues`, `warnings`, and `ok` when there are no issues.
+- Checked by code: an empty article blocks; formatting (bold, italics, backticks) blocks; the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks at rewrite (review only fixes errors and is not held to it), more than 25% under it warns. Words are tokens with a letter or digit, so markdown marks are not counted. Quotes and the vocabulary list are left to the guide sentence.
+- The publish stage holds what every saved article keeps, whoever wrote it: the empty and formatting checks, with no length check. `PublishService` runs it before saving.
+- The find stage has guide sentences only (search in the article's language, read two or three candidates, topic before level before length, one subject over a roundup). Whether the picked article was read is checked by `FinderAgent`, and pages under 200 words are refused by `NewsSearchService.fetch_article`.
 
 #### Domain Errors (`domain/model/errors.py`)
 
@@ -401,9 +408,14 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 | `DuplicateArticleError` | 409 | Carries `article_id` + `job_data` for 409 response |
 | `PermissionDeniedError` | 403 | Ownership violation |
 | `ValidationError` | 422 | Input validation failure |
+| `ArticleRejectedError` | 400 | An article to publish failed the publish checks; carries `issues` |
 | `EnqueueError` | 503 | Redis queue failure during article submission |
 
 Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `Vocabulary.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
+
+#### HTTP Error Responses (`adapter/inbound/api/error.py`)
+
+FastAPI writes only the success response and its own 422 into OpenAPI. A code a route or a dependency raises with `HTTPException` is written there through `responses=`, so the web and app types know which codes each endpoint can return. `error.py` holds those `responses=` groups (`auth_errors()`, `unavailable_errors()`, `article_errors()`, `llm_errors()` and others), and every route spreads the groups it can raise: `responses={**auth_errors(), **unavailable_errors(), **article_errors()}`. `llm_error()` turns a failed LLM call into 504 (timeout), 503 (rate limited or overloaded) or 502 (a wrong key or another LLM failure; a 401 would read as the user's login failing). The error bodies are `ErrorResponse` (`{"detail": "<sentence>"}`) in `models/error.py`, except the publish rejection (400, `PublishRejectedResponse`) and the duplicate generation (409, `DuplicateArticleResponse`).
 
 ### Ports (`server/port/`)
 
@@ -419,10 +431,10 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
 | `AuthServicePort` | `port/inbound/auth.py` | `AuthService(repo)` | `register(email, password, name)`, `authenticate(email, password)` |
 | `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> LookupResult` |
+| `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
 | `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
-| `WritingServicePort` | `port/inbound/writing.py` | `WritingService()` | `get_writing_guide(language, level=None, length=None)`, `check_article(text, length=None, source=None) -> CheckResult` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -515,13 +527,13 @@ Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP proce
 - Implements `ArticleGeneratorPort.generate()` -- runs the CrewAI pipeline and returns a `GenerationResult`
 - Receives `JobQueuePort` via constructor for progress tracking through `JobProgressListener`
 - `generate()` receives `job_id`/`article_id` as parameters (no mutable state) and passes them to `JobProgressListener`
-- Converts `ReviewedArticle` (CrewAI Pydantic model) to `GenerationResult` (domain DTO) with `SourceInfo` and `EditRecord` value objects
+- Converts `ReviewedArticle` (CrewAI Pydantic model) to `GenerationResult` (domain DTO). The reviewer's replaced sentences are not kept
 - Uses `crewai_event_bus.scoped_handlers()` for isolated event listener lifecycle
 
 **CrewAI Pipeline** (`adapter/outbound/crew/`):
 - `crew.py`: `ReadingMaterialCreator` -- CrewAI crew definition with 4 agents and 4 tasks
 - `main.py`: `run()` function and `CrewResult` container with `get_agent_usage()` returning `list[tuple[str, LLMCallResult]]` -- converts raw CrewAI data to domain objects including cost via `litellm.cost_per_token()`
-- `models.py`: Pydantic models for CrewAI task outputs (`NewsArticle`, `SelectedArticle`, `ReviewedArticle`) with `to_source_info()` and `to_edit_record()` converters to domain value objects
+- `models.py`: Pydantic models for CrewAI task outputs (`NewsArticle`, `SelectedArticle`, `ReviewedArticle`) with a `to_source_info()` converter to the domain value object
 - `progress_listener.py`: `JobProgressListener` -- CrewAI event listener that updates job progress via `JobQueuePort` (no direct Redis dependency)
 - `guardrails.py`: JSON output repair for CrewAI task outputs
 - `config/agents.yaml`, `config/tasks.yaml`: Agent and task configuration
@@ -558,13 +570,14 @@ In-memory adapters for unit testing. No external dependencies required.
 
 #### API (`server/bootstrap/api.py`)
 
-`bootstrap_api(db)` fills `ApiServices` (`adapter/inbound/api/api_services.py`), a dataclass whose fields are typed by inbound port. `ApiServices` holds only port types, so code that needs the type (routes, tests) does not depend on `bootstrap/api.py`. The routes still load the adapters at runtime through `dependencies.get_services()`:
+Each service has its own builder, which takes the database and returns the service with the real adapters. Routes get a service through its getter in `dependencies.py`, typed by inbound port, so a route depends only on the port it calls:
 
-| Field | Port | Built from |
-|-------|------|------------|
-| `auth` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
-| `dictionary` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
-| `article_submission` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+| Builder | Port | Builds |
+|---------|------|--------|
+| `build_auth_service(db)` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
+| `build_dictionary_service(db)` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
+| `build_article_submission_service(db)` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+| `build_publish_service(db)` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
 
 `get_nlp()` returns the `StanzaAdapter` through `@lru_cache(maxsize=1)`, so the German pipeline (~349MB) loads once per process. The API `lifespan` calls `get_nlp().preload()` at startup. `shared_job_queue()` does the same for `RedisJobQueueAdapter`, which keeps one Redis client and reconnects on its own; `dependencies.get_job_queue()` returns the same instance.
 
@@ -574,14 +587,17 @@ Factory functions are injected into route handlers via `Depends()`. A private `_
 
 | Factory | Returns | Used by |
 |---------|---------|---------|
-| `get_services()` | `ApiServices` (calls `bootstrap_api(_get_db())`) | `auth.py` (register, login), `dictionary.py` (search), `articles.py` (generate) |
+| `get_auth_service()` | `AuthServicePort` (calls `build_auth_service(_get_db())`) | `auth.py` (register, login) |
+| `get_dictionary_service()` | `DictionaryServicePort` (calls `build_dictionary_service(_get_db())`) | `dictionary.py` (search) |
+| `get_article_submission_service()` | `ArticleSubmissionServicePort` (calls `build_article_submission_service(_get_db())`) | `articles.py` (generate) |
+| `get_publish_service()` | `PublishServicePort` (calls `build_publish_service(_get_db())`) | `articles.py` (publish) |
 | `get_article_repo()` | `ArticleRepository` (`MongoArticleRepository`) | `articles.py` (list, get, content, vocabularies, delete), `usage.py` |
 | `get_user_repo()` | `UserRepository` (`MongoUserRepository`) | `security.py` (current user lookup) |
 | `get_token_usage_repo()` | `TokenUsageRepository` (`MongoTokenUsageRepository`) | `usage.py` |
 | `get_vocab_repo()` | `VocabularyRepository` (`MongoVocabularyRepository`) | `vocabulary.py`, `articles.py` (vocabularies) |
 | `get_job_queue()` | `JobQueuePort` (`RedisJobQueueAdapter`) | `jobs.py`, `stats.py`, `health.py` |
 
-`get_services()` runs `bootstrap_api()` on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
+The service getters build their service on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
 
 Note: `get_vocab_repo()` returns `MongoVocabularyRepository`, which satisfies `VocabularyRepository` via duck typing.
 
@@ -627,16 +643,22 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, writing)`) with two read-only tools, `get_writing_guide` and `find_known_words`. It takes inbound ports only. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#218 agents, #181 login). Not wired into a process yet
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary)`) with two read-only tools, `get_guide(stage, ...)` and `find_known_words`. `find_known_words` goes through `VocabularyServicePort`; `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O. The agents check their answers with `GUIDE.check` for the same reason. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#257 agents, #181 login). Not wired into a process yet
+- `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI agents: finder and picker (#218), rewriter and reviewer (#257). Each is a `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` the caller writes to the article (the rewriter and reviewer hand in a tool output, `ToolOutput(str)`, for `article.content`). Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
+  - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
+  - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; the 8-try limit is checked before each model request (`Tool(self.fetch_article, prepare=self._limit)`), when every call of the last response has returned: after 8 tries a run that read none fails, otherwise `_limit` returns `None`, which hides `fetch_article`, so the model picks from what it read. Calls refused for a URL not in the search results do not count. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
+  - `reviewer.py`: `ReviewerAgent` reviews `content` (the rewrite) for language only and returns the final text. Tool: `get_guide`. Checks with `Guide.check("review", ...)`
+  - `base.py`: `BaseAgent`, an abstract class with what every agent does the same way: build the pydantic-ai agent, `run(article)`, and accept an answer only if `get_guide` for its stage and the article's language, level and length had come back to the model before it (a failed call, or one sent with the answer, does not count) and its checks pass; otherwise send it back, up to five times. One tool may fail three times in a row before the run ends. Warnings are logged. A subclass sets `stage` and `instructions` and implements `toolsets()`, `output_type()` and `check()`
+  - `usage.py`: a run's usage as `LLMCallResult`
 - `adapter/outbound/mongodb/indexes.py`: Centralized index management with `ensure_all_indexes(db)`
 - `adapter/outbound/mongodb/stats.py`: Database statistics for `/stats` endpoint
 - `adapter/outbound/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
 - `bootstrap/api.py`, `bootstrap/worker.py`: Composition roots that build the services with real adapters (see [Composition Root](#composition-root-dependency-injection))
 - `services/article_submission_service.py`: `ArticleSubmissionService` (API-side: `submit_generation()` -- duplicate check, create, enqueue)
+- `services/publish_service.py`: `PublishService` -- checks an article with `GUIDE.check("publish", ...)`, puts the source line above it and saves it as completed. `publish_new()` for an article written outside generation (`POST /articles`, later MCP), `publish()` for an article that already exists (the worker's last step). A rejected article is not saved (`ArticleRejectedError`). No LLM call
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
 - `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
-- `services/writing_service.py`: `WritingService`. `get_writing_guide()` returns the writing rules as text; `check_article()` checks an article against the rules code can verify (bold/italics/backticks, vocabulary sections and a missing source block it; length outside ±25% of the target only warns) and returns a `CheckResult` from `domain/model/writing.py`. No LLM, no I/O. Not called yet; the agents (#171) and entries (#173) will use it
 - `services/lemma_extraction.py`: Step 1 of lookup pipeline (NLP for German, LLM for others)
 - `services/sense_selection.py`: Step 3 of lookup pipeline (LLM sense selection from dictionary entries)
 - `domain/model/job.py`: `JobContext` typed container for queue job data
@@ -715,16 +737,16 @@ Token usage records are created via the `TokenUsage.from_llm_result()` domain fa
 
 #### Dictionary API (`server/adapter/inbound/api/routes/dictionary.py`)
 
-The route handler injects `ApiServices` via `Depends(get_services)` and calls `services.dictionary.lookup()` (`DictionaryServicePort`). The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `bootstrap_api()`, so the route passes only request data. Token usage tracking is handled internally by the service:
+The route handler injects `DictionaryServicePort` via `Depends(get_dictionary_service)` and calls `dictionary.lookup()`. The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `build_dictionary_service()`, so the route passes only request data. Token usage tracking is handled internally by the service:
 
 ```python
 @router.post("/search", response_model=SearchResponse)
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
-    result = await services.dictionary.lookup(
+    result = await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
@@ -757,20 +779,20 @@ router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 @router.post("/vocabulary", response_model=VocabularyResponse)
 async def add_vocabulary(
     request: VocabularyRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.get("/vocabularies", response_model=list[VocabularyCountResponse])
 async def get_vocabularies_list(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.delete("/vocabularies/{vocabulary_id}")
 async def delete_vocabulary_word(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 ```
 
@@ -780,9 +802,9 @@ async def delete_vocabulary_word(
 ```python
 @router.get("/me", response_model=TokenUsageSummary)
 async def get_my_usage(
-    days: int = Query(default=30, ge=1, le=365),
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
 ):
     # Get aggregated summary via injected repository
     summary = repo.get_user_summary(user_id=current_user.id, days=days)
@@ -809,9 +831,9 @@ async def get_my_usage(
 @router.get("/articles/{article_id}", response_model=list[TokenUsageResponse])
 async def get_article_usage(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    article_repo: ArticleRepository = Depends(get_article_repo),
-    token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
+    token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
     # Verify article ownership via injected ArticleRepository
     article = article_repo.get_by_id(article_id)
@@ -871,7 +893,7 @@ sequenceDiagram
     CrewAI->>LLM: Multiple API calls (agents execute)
     LLM-->>CrewAI: Responses (usage tracked internally)
     CrewAI-->>Worker: GenerationResult (domain DTO)
-    Worker->>Worker: article.complete(content, source, edit_history)
+    Worker->>Worker: article.complete(content, source)
     Worker->>MongoDB: repo.save(article)
     Worker->>Worker: track_agent_usage() + TokenUsage.from_llm_result()
     Worker->>MongoDB: token_usage_repo.save() (per agent)
@@ -919,7 +941,7 @@ Worker main.py
                             │             └── run_crew(inputs) -> CrewResult -> GenerationResult
                             │                   └── get_agent_usage() -> list[tuple[str, LLMCallResult]]
                             │                         (cost calculated via litellm.cost_per_token())
-                            ├── 3. article.complete(content, source, edit_history)
+                            ├── 3. article.complete(content, source)
                             ├── 4. repo.save(article) via ArticleRepository
                             └── 5. token_usage.track_agent_usage(agent_usage, ...) via TokenUsageServicePort -> TokenUsageRepository
                                     └── TokenUsage.from_llm_result() per agent (domain factory)
@@ -927,11 +949,11 @@ Worker main.py
 
 ### Article Submission (API-side)
 
-`ArticleSubmissionService.submit_generation()` handles the API-side submission flow. The service holds `repo` and `job_queue` from `bootstrap_api()`:
+`ArticleSubmissionService.submit_generation()` handles the API-side submission flow. The service holds `repo` and `job_queue` from `build_article_submission_service()`:
 
 ```
 POST /articles/generate
-  └── services.article_submission.submit_generation(inputs, user_id, force)
+  └── article_submission.submit_generation(inputs, user_id, force)
          ├── _check_duplicate(repo, job_queue, inputs, force, user_id)
          │     └── raises DuplicateArticleError if duplicate found
          ├── Article.create(inputs, user_id)  # factory with generated IDs
@@ -1136,12 +1158,12 @@ repo.save(vocab)
 
 #### API Model Enhancements
 
-**Conjugations.__bool__()** (`server/adapter/inbound/api/models.py:18-20`):
+**Conjugations.__bool__()** (`server/adapter/inbound/api/models/vocabulary.py:22-27`):
 - Enables truthiness checking: `if conjugations:` returns False when all fields (present, past, perfect) are None
 - Simplifies validation logic by treating empty Conjugations as falsy
 - Backend can check conjugation presence without explicit null checks
 
-**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models.py:106-116`):
+**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models/vocabulary.py:77-87`):
 - Automatic conversion from Conjugations model to dict before database storage
 - Returns None if conjugations object is empty (using `__bool__` check)
 - Handles both dict and Conjugations input types
@@ -1311,17 +1333,8 @@ class ReplacedSentence(BaseModel):
 The worker processes the CrewAI result and extracts the reviewed article. It uses the injected `ArticleRepository` (via `ctx.repo`) instead of calling `utils.mongodb` directly:
 
 ```python
-# Log replaced sentences from review
-reviewed = result.pydantic
-if isinstance(reviewed, ReviewedArticle) and reviewed.replaced_sentences:
-    for change in reviewed.replaced_sentences:
-        logger.info(
-            f"Sentence replaced: '{change.original}' -> '{change.replaced}' ({change.rationale})",
-            extra=ctx.log_extra
-        )
-
 # Save via ArticleGenerationService (domain model pattern)
-article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
+article.complete(content=result.content, source=result.source)
 if not repo.save(article):
     logger.error("Failed to save article", extra={"articleId": article.id})
     return False
@@ -1344,13 +1357,13 @@ opad/
 │   │   └── model/
 │   │       ├── article.py       # Article, ArticleInputs, ArticleStatus
 │   │       ├── cefr.py          # CEFRLevel (vocabulary level filtering)
-│   │       ├── job.py           # JobContext (typed container for queue job data)
+│   │       ├── job.py           # JobContext (one article being generated)
 │   │       ├── language.py      # Language VO (frozen dataclass: code, gender_articles, reflexive patterns, strip_reflexive())
 │   │       ├── user.py          # User
 │   │       ├── vocabulary.py    # Vocabulary, GrammaticalInfo, VocabularyCount, LookupResult, SenseResult
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
-│   │       ├── writing.py       # CheckResult (result of WritingServicePort.check_article)
-│   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError
+│   │       ├── guide.py         # Guide, Rule, CheckResult (writing rules: guide text and checks)
+│   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError, ArticleRejectedError
 │   │
 │   ├── port/             # Port layer (hexagonal architecture)
 │   │   ├── inbound/                    # Service ports (ABC), implemented by services/
@@ -1359,9 +1372,9 @@ opad/
 │   │   │   ├── auth.py                 # AuthServicePort
 │   │   │   ├── dictionary.py           # DictionaryServicePort
 │   │   │   ├── news_search.py          # NewsSearchServicePort
+│   │   │   ├── publish.py              # PublishServicePort
 │   │   │   ├── token_usage.py          # TokenUsageServicePort
-│   │   │   ├── vocabulary.py           # VocabularyServicePort
-│   │   │   └── writing.py              # WritingServicePort
+│   │   │   └── vocabulary.py           # VocabularyServicePort
 │   │   └── outbound/
 │   │       ├── repository/
 │   │       │   ├── article.py          # ArticleRepository Protocol
@@ -1376,23 +1389,29 @@ opad/
 │   │       └── article_generator.py    # ArticleGeneratorPort Protocol
 │   │
 │   ├── bootstrap/        # Composition roots (build services with the real adapters)
-│   │   ├── api.py        # get_nlp() / shared_job_queue() (one per process), bootstrap_api(db) -> ApiServices
+│   │   ├── api.py        # get_nlp() / shared_job_queue() (one per process), build_*_service(db) per service
 │   │   └── worker.py     # bootstrap_worker(db) -> WorkerContainer(repo, job_queue, generation)
 │   │
 │   ├── adapter/          # Adapter layer (hexagonal architecture)
 │   │   ├── inbound/
 │   │   │   ├── api/                    # API 서비스 (FastAPI)
 │   │   │   │   ├── main.py             # FastAPI 앱 진입점 (lifespan pattern)
-│   │   │   │   ├── dependencies.py     # Depends() factories (get_services + repository/job queue getters)
-│   │   │   │   ├── api_services.py     # ApiServices (services the routes call, typed by inbound port)
-│   │   │   │   ├── models.py           # Pydantic 모델 (Article, Job)
+│   │   │   │   ├── dependencies.py     # Depends() factories (service, repository and job queue getters)
+│   │   │   │   ├── error.py            # Error responses the routes raise, written into OpenAPI
+│   │   │   │   ├── models/             # Request/response models: article, vocabulary, user, usage, error
 │   │   │   │   ├── security.py         # JWT auth dependencies
 │   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary
 │   │   │   ├── worker/                 # Worker 서비스 (Python)
 │   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
 │   │   │   │   └── processor.py        # Job 처리 로직
-│   │   │   └── mcp/                    # MCP 서버 (fastmcp)
-│   │   │       └── server.py           # create_server(vocabulary, writing): get_writing_guide, find_known_words
+│   │   │   ├── mcp/                    # MCP 서버 (fastmcp)
+│   │   │   │   └── server.py           # create_server(vocabulary): get_guide, find_known_words
+│   │   │   └── agent/                  # pydantic-ai 에이전트 (워커 연결은 #173)
+│   │   │       ├── base.py             # BaseAgent (추상): 생성, run(article), 가이드 확인과 돌려보내기
+│   │   │       ├── finder.py           # FinderAgent: 뉴스 검색 → 후보 읽기 → 기사 하나 고르기 (SourceInfo, 본문)
+│   │   │       ├── rewriter.py         # RewriterAgent: Article.content → 재작성본
+│   │   │       ├── reviewer.py         # ReviewerAgent: 재작성본 → 최종본
+│   │   │       └── usage.py            # run usage → LLMCallResult
 │   │   └── outbound/
 │   │       ├── mongodb/                # connection, Mongo*Repository, indexes, stats
 │   │       ├── redis_job_queue.py      # RedisJobQueueAdapter (JobQueuePort)
@@ -1443,6 +1462,7 @@ opad/
 │   ├── services/         # 서비스 계층 (business logic)
 │   │   ├── article_submission_service.py # Article submission (API-side: duplicate check, create, enqueue)
 │   │   ├── article_generation_service.py # Article generation (Worker-side: vocab filtering, generation, save)
+│   │   ├── publish_service.py     # Publish: check, source line, save as completed
 │   │   ├── dictionary_service.py  # Dictionary lookup orchestrator (Step 2 + full LLM fallback)
 │   │   ├── lemma_extraction.py    # Step 1: Lemma extraction (NLP for German, LLM for others)
 │   │   ├── sense_selection.py     # Step 3: Sense selection from dictionary entries via LLM
@@ -1459,8 +1479,8 @@ opad/
 | 폴더 | 역할 | 런타임 | 포트 |
 |------|------|--------|------|
 | `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
-| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, TokenUsageServicePort, VocabularyServicePort, WritingServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
-| `server/bootstrap/` | Composition roots: `api.py` (`bootstrap_api`), `worker.py` (`bootstrap_worker`) | - | - |
+| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, PublishServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
+| `server/bootstrap/` | Composition roots: `api.py` (`build_*_service`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
 | `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |
 | `server/adapter/inbound/api/` | CRUD + Job enqueue + Dictionary API | Python (FastAPI) | 8001 (default) |

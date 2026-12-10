@@ -4,25 +4,22 @@ import sys
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
 
 from fastapi.testclient import TestClient
 
-from adapter.inbound.api.api_services import ApiServices
-from adapter.inbound.api.dependencies import get_services
+from adapter.inbound.api.dependencies import get_dictionary_service
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models import UserResponse
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
 from adapter.outbound.fake.llm import FakeLLMAdapter
 from adapter.outbound.fake.nlp import FakeNLPAdapter
 from domain.model.token_usage import LLMCallResult
 from domain.model.vocabulary import GrammaticalInfo, LookupResult
-from port.inbound.article_submission import ArticleSubmissionServicePort
-from port.inbound.auth import AuthServicePort
 from services.dictionary_service import DictionaryService
 
 
@@ -89,12 +86,8 @@ class TestSearchWordRoute(unittest.TestCase):
     def _setup_overrides(self):
         """Set up common dependency overrides for authenticated requests."""
         app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
-        app.dependency_overrides[get_services] = lambda: ApiServices(
-            auth=create_autospec(AuthServicePort, instance=True),
-            dictionary=DictionaryService(
-                FakeDictionaryAdapter(), FakeLLMAdapter(), FakeNLPAdapter(), self.mock_token_repo
-            ),
-            article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
+        app.dependency_overrides[get_dictionary_service] = lambda: DictionaryService(
+            FakeDictionaryAdapter(), FakeLLMAdapter(), FakeNLPAdapter(), self.mock_token_repo
         )
 
     @patch.object(DictionaryService, "lookup")
@@ -255,6 +248,36 @@ class TestSearchWordRoute(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 502)
+
+    @patch.object(DictionaryService, "lookup")
+    def test_search_word_with_a_wrong_llm_key_is_502_not_401(self, mock_lookup):
+        """A wrong LLM key is the server's fault; a 401 would log the user out."""
+        from port.outbound.llm import LLMAuthError
+
+        self._setup_overrides()
+
+        mock_lookup.side_effect = LLMAuthError("Invalid API key")
+
+        response = self.client.post(
+            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
+        )
+
+        self.assertEqual(response.status_code, 502)
+
+    @patch.object(DictionaryService, "lookup")
+    def test_search_word_with_llm_rate_limit_is_503(self, mock_lookup):
+        """A rate limited LLM may pass if tried again later."""
+        from port.outbound.llm import LLMRateLimitError
+
+        self._setup_overrides()
+
+        mock_lookup.side_effect = LLMRateLimitError("Rate limit exceeded")
+
+        response = self.client.post(
+            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
+        )
+
+        self.assertEqual(response.status_code, 503)
 
     @patch.object(DictionaryService, "lookup")
     def test_search_word_with_verb_conjugations(self, mock_lookup):

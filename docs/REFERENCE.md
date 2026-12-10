@@ -247,9 +247,10 @@ generateResponse.status === 409  ← Response handling!
 
 #### Articles
 
-> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes `ApiServices` (`get_services`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation) receive `ApiServices` via `Depends(get_services)` and call the service through its inbound port. Article generation is delegated to `services.article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
+> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes a service getter (`get_auth_service`, `get_dictionary_service`, `get_article_submission_service`, `get_publish_service`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation, article publishing) receive only the inbound port they call. Article generation is delegated to `article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
 
 - **GET** `/articles` - List articles with filters (status, language, level) and pagination
+- **POST** `/articles` - Publish an article as it is (checked, not generated)
 - **POST** `/articles/generate` - Create article and start generation (unified endpoint)
 - **GET** `/articles/{article_id}` - Get article metadata
 - **DELETE** `/articles/{article_id}` - Soft delete article (marks status='deleted')
@@ -304,11 +305,67 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 ## Detailed API Endpoint Documentation
 
+### Error Responses
+
+Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/api-types`), written from `adapter/inbound/api/error.py`. Bodies are `{"detail": "<sentence>"}` unless noted. The sections below show only examples.
+
+| Code | When | Endpoints |
+|------|------|-----------|
+| 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`); the password is too weak | `POST /articles`, `POST /auth/register` |
+| 401 | `Missing or invalid authentication token`: no token, or it is invalid, expired or for a user that no longer exists. `POST /auth/login` sends `Invalid email or password` | Every endpoint that needs a login, `POST /auth/login` |
+| 403, 404 | The article or vocabulary entry belongs to another user, or was not found | Endpoints that take an id |
+| 409 | The email is taken; the same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /auth/register`, `POST /articles/generate` |
+| 422 | The request does not fit its model (FastAPI's `detail` list) | Every endpoint with a body or query |
+| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary` |
+| 502, 504 | The LLM failed (for example a wrong key), or did not answer in time | `POST /dictionary/search` |
+| 503 | The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later | Endpoints that use MongoDB, Redis or the LLM |
+
 ### Articles Endpoints
+
+#### POST /articles
+
+**Description**: Save an article as it is, without generating it. Delegates to `publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
+
+**Auth**: Required (JWT)
+
+**Request**:
+```json
+{
+  "content": "# Title\n\nThe article in markdown.",
+  "language": "string",
+  "level": "A1|A2|B1|B2|C1|C2|null",
+  "source": {
+    "title": "string",
+    "source_name": "string",
+    "source_url": "string|null",
+    "author": "string|null",
+    "publication_date": "string|null"
+  }
+}
+```
+`level` and `source` are optional. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
+
+**Response** (201): the saved article, in the `GET /articles/{article_id}` shape.
+
+**Response** (400 - Rejected): nothing was saved.
+```json
+{
+  "detail": {
+    "error": "rejected",
+    "issues": ["The text uses bold (**word**). Write the body as plain text."]
+  }
+}
+```
+
+**Response** (422): `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
+
+**Response** (503): the article could not be saved.
+
+---
 
 #### POST /articles/generate
 
-**Description**: Create article and start generation (unified endpoint). Delegates to `services.article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
+**Description**: Create article and start generation (unified endpoint). Delegates to `article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
 
 **Auth**: Required (JWT)
 
@@ -316,7 +373,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 ```json
 {
   "language": "string",
-  "level": "string",
+  "level": "A1|A2|B1|B2|C1|C2",
   "length": "string",
   "topic": "string"
 }
@@ -333,6 +390,8 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
   "message": "Article generation started. Use job_id to track progress."
 }
 ```
+
+**Response** (422): `level` is not one of A1, A2, B1, B2, C1, C2.
 
 **Response** (409 - Duplicate):
 ```json
@@ -372,16 +431,17 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
     {
       "id": "uuid",
       "language": "string",
-      "level": "string",
-      "length": "string",
-      "topic": "string",
+      "level": "A1|A2|B1|B2|C1|C2|null",
+      "length": "string|null",
+      "topic": "string|null",
+      "start": "find|rewrite|publish",
       "status": "running|completed|failed|deleted",
       "created_at": "2025-01-28T12:34:56+00:00",
       "user_id": "uuid",
       "job_id": "uuid",
       "inputs": {
         "language": "string",
-        "level": "string",
+        "level": "A1|A2|B1|B2|C1|C2",
         "length": "string",
         "topic": "string"
       }
@@ -406,16 +466,17 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 {
   "id": "uuid",
   "language": "string",
-  "level": "string",
-  "length": "string",
-  "topic": "string",
+  "level": "A1|A2|B1|B2|C1|C2|null",
+  "length": "string|null",
+  "topic": "string|null",
+  "start": "find|rewrite|publish",
   "status": "running|completed|failed|deleted",
   "created_at": "2025-01-28T12:34:56+00:00",
   "user_id": "uuid",
   "job_id": "uuid",
   "inputs": {
     "language": "string",
-    "level": "string",
+    "level": "A1|A2|B1|B2|C1|C2",
     "length": "string",
     "topic": "string"
   }
@@ -593,7 +654,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 **Response** (401 - Unauthorized):
 ```json
 {
-  "detail": "Not authenticated"
+  "detail": "Missing or invalid authentication token"
 }
 ```
 
@@ -960,7 +1021,7 @@ def save(
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo)
+token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 usage_id = token_usage_repo.save(
     user_id="user-123",
@@ -1005,7 +1066,7 @@ class TokenUsageSummary:
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-repo: TokenUsageRepository = Depends(get_token_usage_repo)
+repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 summary = repo.get_user_summary("user-123", days=7)
 print(f"Total cost (7 days): ${summary.total_cost:.4f}")
@@ -1057,7 +1118,7 @@ class TokenUsage:
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-repo: TokenUsageRepository = Depends(get_token_usage_repo)
+repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 usage_records = repo.get_by_article("article-123")
 total_cost = sum(record.estimated_cost for record in usage_records)
@@ -1428,19 +1489,19 @@ print(f"Response: {content}")
 
 **Integration Example** (Dictionary API):
 ```python
-from adapter.inbound.api.dependencies import get_services
-from adapter.inbound.api.api_services import ApiServices
+from adapter.inbound.api.dependencies import get_dictionary_service
+from port.inbound.dictionary import DictionaryServicePort
 
 @router.post("/search")
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
     # DictionaryService already holds DictionaryPort, LLMPort, NLPPort and
     # TokenUsageRepository (built in bootstrap/api.py), so only request data is passed.
     # Token usage is tracked per LLM call internally by the service
-    result = await services.dictionary.lookup(
+    result = await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
@@ -1549,46 +1610,6 @@ result = parse_json_from_content(content)
 
 ---
 
-#### get_llm_error_response()
-
-**Module**: `utils/llm.py`
-
-**Description**: Convert LLM-related exceptions to HTTP status codes and error messages.
-
-**Signature**:
-```python
-def get_llm_error_response(e: Exception) -> tuple[int, str]
-```
-
-**Parameters**:
-- `e`: Exception to handle
-
-**Returns**: Tuple of `(status_code: int, detail_message: str)`
-
-**Error Mapping**:
-- `litellm.AuthenticationError` → `(401, "LLM provider authentication failed")`
-- `litellm.RateLimitError` → `(429, "LLM provider rate limit exceeded")`
-- `litellm.Timeout` → `(504, "LLM provider timeout")`
-- `litellm.ServiceUnavailableError` → `(503, "LLM provider service unavailable")`
-- `litellm.APIError` → `(502, "LLM provider API error")`
-- `ValueError` → `(400, "Invalid request: {error}")`
-- `RuntimeError` → `(500, "LLM provider error: {error}")`
-- Other exceptions → `(500, "Internal server error")`
-
-**Example**:
-```python
-from utils.llm import call_llm_with_tracking, get_llm_error_response
-from fastapi import HTTPException
-
-try:
-    content, stats = await call_llm_with_tracking(messages=[...])
-except Exception as e:
-    status_code, detail = get_llm_error_response(e)
-    raise HTTPException(status_code=status_code, detail=detail)
-```
-
----
-
 ## Worker Job Processing & Article Generation
 
 ### Architecture
@@ -1643,6 +1664,23 @@ class ArticleSubmissionService(ArticleSubmissionServicePort):
         return article
 ```
 
+### PublishService
+
+**Module**: `server/services/publish_service.py`
+
+**`PublishService`** (implements `PublishServicePort`): checks an article, puts the source line above it and saves it as completed. No LLM call.
+```python
+class PublishService(PublishServicePort):
+    def __init__(self, repo: ArticleRepository): ...
+
+    def publish_new(self, user_id, content, language, source=None, level=None) -> Article:
+        """An article written outside generation (POST /articles). Saved with start="publish"."""
+
+    def publish(self, article, content, source) -> Article:
+        """An article that already exists, such as the one the worker made. publish_new calls it too."""
+```
+Both raise `ArticleRejectedError` (with `issues`; nothing saved) when `GUIDE.check("publish", content, article)` finds an issue, and `DomainError` when the save fails.
+
 ### ArticleGenerationService (Worker-side)
 
 **Module**: `server/services/article_generation_service.py`
@@ -1657,7 +1695,7 @@ class ArticleGenerationService(ArticleGenerationServicePort):
         """Generate article content and save to repository."""
         vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
         result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
-        article.complete(content=result.content, source=result.source, edit_history=result.edit_history)
+        article.complete(content=result.content, source=result.source)
         self.repo.save(article)
         self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
         return True
@@ -2030,7 +2068,7 @@ for agent_name, stats in result.get_agent_usage():
 
 ### Conjugations Model
 
-**File**: `server/adapter/inbound/api/models.py:12-21`
+**File**: `server/adapter/inbound/api/models/vocabulary.py:10-27`
 
 **Purpose**: Store verb conjugation forms across tenses (present, past, perfect).
 
@@ -2080,7 +2118,7 @@ if isinstance(v, Conjugations):
 
 ### VocabularyRequest Model
 
-**File**: `server/adapter/inbound/api/models.py:91-117`
+**File**: `server/adapter/inbound/api/models/vocabulary.py:59-87`
 
 **Purpose**: Request model for adding vocabulary with automatic type conversion.
 

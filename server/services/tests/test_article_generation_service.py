@@ -13,7 +13,6 @@ from domain.model.article import (
     Article,
     ArticleInputs,
     ArticleStatus,
-    EditRecord,
     GenerationResult,
     SourceInfo,
 )
@@ -44,7 +43,6 @@ class TestGenerateArticle(unittest.TestCase):
                 source_name="Test Source",
                 source_url="https://example.com",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -71,7 +69,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -90,16 +87,9 @@ class TestGenerateArticle(unittest.TestCase):
         self.assertEqual(saved_article.status, ArticleStatus.COMPLETED)
         self.assertEqual(saved_article.content, "Test article content")
 
-    def test_generate_article_saves_source_and_edit_history(self):
-        """Test that source and edit_history are saved."""
+    def test_generate_article_saves_source(self):
+        """Test that the source is saved."""
         mock_generator = MagicMock()
-        edit_records = [
-            EditRecord(
-                original="Old sentence",
-                replaced="New sentence",
-                rationale="Clarity",
-            ),
-        ]
         result = GenerationResult(
             content="Test article content",
             source=SourceInfo(
@@ -108,7 +98,6 @@ class TestGenerateArticle(unittest.TestCase):
                 source_url="https://example.com",
                 author="John Doe",
             ),
-            edit_history=edit_records,
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -127,8 +116,6 @@ class TestGenerateArticle(unittest.TestCase):
         self.assertIsNotNone(saved_article.source)
         self.assertEqual(saved_article.source.title, "Test Title")
         self.assertEqual(saved_article.source.author, "John Doe")
-        self.assertEqual(len(saved_article.edit_history), 1)
-        self.assertEqual(saved_article.edit_history[0].original, "Old sentence")
 
     def test_generate_article_returns_false_if_save_fails(self):
         """Test that False is returned if repo.save fails."""
@@ -139,7 +126,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -168,7 +154,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -198,7 +183,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
@@ -238,7 +222,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=agent_usage,
         )
         mock_generator.generate.return_value = result
@@ -281,7 +264,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=agent_usage,
         )
         mock_generator.generate.return_value = result
@@ -311,7 +293,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],  # No usage data
         )
         mock_generator.generate.return_value = result
@@ -341,7 +322,6 @@ class TestGenerateArticle(unittest.TestCase):
                 title="Test Title",
                 source_name="Test Source",
             ),
-            edit_history=[],
             agent_usage=[],
         )
         mock_generator.generate.return_value = result
