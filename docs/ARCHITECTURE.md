@@ -413,6 +413,10 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 
 Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `Vocabulary.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
 
+#### HTTP Error Responses (`adapter/inbound/api/error.py`)
+
+FastAPI writes only the success response and its own 422 into OpenAPI. A code a route or a dependency raises with `HTTPException` is written there through `responses=`, so the web and app types know which codes each endpoint can return. `error.py` holds those `responses=` groups (`auth_errors()`, `unavailable_errors()`, `article_errors()`, `llm_errors()` and others), and every route spreads the groups it can raise: `responses={**auth_errors(), **unavailable_errors(), **article_errors()}`. `llm_error()` turns a failed LLM call into 504 (timeout), 503 (rate limited or overloaded) or 502 (a wrong key or another LLM failure; a 401 would read as the user's login failing). The error bodies are `ErrorResponse` (`{"detail": "<sentence>"}`) in `models.py`, except the publish rejection (400, `PublishRejectedResponse`) and the duplicate generation (409, `DuplicateArticleResponse`).
+
 ### Ports (`server/port/`)
 
 Outbound ports (`port/outbound/`) define a contract using Python's `Protocol` (structural typing). No explicit inheritance required -- any class with matching method signatures satisfies the protocol, supporting duck typing with IDE/mypy type checking.
@@ -1391,6 +1395,7 @@ opad/
 │   │   │   │   ├── main.py             # FastAPI 앱 진입점 (lifespan pattern)
 │   │   │   │   ├── dependencies.py     # Depends() factories (get_services + repository/job queue getters)
 │   │   │   │   ├── api_services.py     # ApiServices (services the routes call, typed by inbound port)
+│   │   │   │   ├── error.py            # Error responses the routes raise, written into OpenAPI
 │   │   │   │   ├── models.py           # Pydantic 모델 (Article, Job)
 │   │   │   │   ├── security.py         # JWT auth dependencies
 │   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary

@@ -13,20 +13,25 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.api_services import ApiServices
 from adapter.inbound.api.dependencies import get_services
+from adapter.inbound.api.error import auth_errors, llm_error, llm_errors, server_errors, unavailable_errors
 from adapter.inbound.api.models import (
     SearchRequest,
     SearchResponse,
     UserResponse,
 )
 from adapter.inbound.api.security import get_current_user_required
-from port.outbound.llm import LLMAuthError, LLMError, LLMRateLimitError, LLMTimeoutError
+from port.outbound.llm import LLMError
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 
 
-@router.post("/search", response_model=SearchResponse)
+@router.post(
+    "/search",
+    response_model=SearchResponse,
+    responses={**auth_errors(), **unavailable_errors(), **llm_errors(), **server_errors()},
+)
 async def search_word(
     request: SearchRequest,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -65,18 +70,9 @@ async def search_word(
 
     except HTTPException:
         raise
-    except LLMTimeoutError as e:
-        logger.error("LLM timeout", extra={"word": request.word, "error": str(e)})
-        raise HTTPException(status_code=504, detail="LLM provider timeout")
-    except LLMRateLimitError as e:
-        logger.error("LLM rate limit", extra={"word": request.word, "error": str(e)})
-        raise HTTPException(status_code=429, detail="LLM provider rate limit exceeded")
-    except LLMAuthError as e:
-        logger.error("LLM auth error", extra={"word": request.word, "error": str(e)})
-        raise HTTPException(status_code=401, detail="LLM provider authentication failed")
     except LLMError as e:
-        logger.error("LLM error", extra={"word": request.word, "error": str(e)})
-        raise HTTPException(status_code=502, detail="LLM provider error")
+        logger.error("LLM error", extra={"word": request.word, "error": repr(e)})
+        raise llm_error(e)
     except Exception as e:
         logger.error(
             "Unexpected error in dictionary search", extra={"error": str(e), "word": request.word}, exc_info=True

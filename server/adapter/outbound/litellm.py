@@ -73,7 +73,9 @@ class LiteLLMAdapter:
             raise LLMTimeoutError(str(e)) from e
         except litellm.AuthenticationError as e:
             raise LLMAuthError(str(e)) from e
-        except litellm.RateLimitError as e:
+        # An overloaded provider passes like a rate limit if tried again later.
+        # It is not a litellm.APIError (it inherits openai's), so the last except would miss it.
+        except (litellm.RateLimitError, litellm.ServiceUnavailableError) as e:
             raise LLMRateLimitError(str(e)) from e
         except litellm.APIError as e:
             raise LLMError(str(e)) from e

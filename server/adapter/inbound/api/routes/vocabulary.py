@@ -11,6 +11,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.dependencies import get_vocab_repo
+from adapter.inbound.api.error import auth_errors, server_errors, unavailable_errors, vocabulary_errors
 from adapter.inbound.api.models import (
     UserResponse,
     VocabularyCountResponse,
@@ -27,7 +28,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 
 
-@router.post("/vocabulary", response_model=VocabularyResponse)
+@router.post(
+    "/vocabulary",
+    response_model=VocabularyResponse,
+    responses={**auth_errors(), **unavailable_errors(), **server_errors()},
+)
 async def add_vocabulary(
     request: VocabularyRequest,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -90,7 +95,11 @@ async def add_vocabulary(
     )
 
 
-@router.get("/vocabularies", response_model=list[VocabularyCountResponse])
+@router.get(
+    "/vocabularies",
+    response_model=list[VocabularyCountResponse],
+    responses={**auth_errors(), **unavailable_errors()},
+)
 async def get_vocabularies_list(
     language: str | None = None,
     skip: int = 0,
@@ -144,7 +153,10 @@ async def get_vocabularies_list(
     return result
 
 
-@router.delete("/vocabularies/{vocabulary_id}")
+@router.delete(
+    "/vocabularies/{vocabulary_id}",
+    responses={**auth_errors(), **unavailable_errors(), **vocabulary_errors()},
+)
 async def delete_vocabulary_word(
     vocabulary_id: str,
     current_user: UserResponse = Depends(get_current_user_required),

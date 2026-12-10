@@ -6,13 +6,20 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.api_services import ApiServices
 from adapter.inbound.api.dependencies import get_article_repo, get_services, get_vocab_repo
+from adapter.inbound.api.error import (
+    article_errors,
+    auth_errors,
+    duplicate_article_errors,
+    publish_errors,
+    unavailable_errors,
+)
 from adapter.inbound.api.models import (
     ArticleListResponse,
     ArticleResponse,
+    DuplicateArticle,
     GenerateRequest,
     GenerateResponse,
     JobResponse,
-    PublishRejectedResponse,
     PublishRequest,
     UserResponse,
     VocabularyResponse,
@@ -78,11 +85,11 @@ def _get_article_or_404(repo: ArticleRepository, article_id: str, check_deleted:
     return article
 
 
-@router.get("")
+@router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def list_articles(
     skip: int = 0,
     limit: int = 20,
-    status: str | None = None,
+    status: ArticleStatus | None = None,
     language: str | None = None,
     level: str | None = None,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -94,15 +101,10 @@ async def list_articles(
     if limit < 1:
         limit = 1
 
-    try:
-        status_enum = ArticleStatus(status) if status else None
-    except ValueError:
-        raise HTTPException(status_code=422, detail=f"Invalid status: {status}")
-
     result = repo.find_many(
         skip,
         limit,
-        status_enum,
+        status,
         language,
         level,
         current_user.id,
@@ -127,7 +129,7 @@ async def list_articles(
     "",
     response_model=ArticleResponse,
     status_code=201,
-    responses={400: {"model": PublishRejectedResponse, "description": "Rejected by the publish checks"}},
+    responses={**auth_errors(), **unavailable_errors(), **publish_errors()},
 )
 async def publish_article(
     request: PublishRequest,
@@ -146,7 +148,11 @@ async def publish_article(
     return ArticleResponse(**_build_article_response(article))
 
 
-@router.post("/generate", response_model=GenerateResponse)
+@router.post(
+    "/generate",
+    response_model=GenerateResponse,
+    responses={**auth_errors(), **unavailable_errors(), **duplicate_article_errors()},
+)
 async def generate_article(
     request: GenerateRequest,
     force: bool = False,
@@ -170,15 +176,13 @@ async def generate_article(
                 existing_job = JobResponse(**e.job_data)
             except Exception:
                 pass
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "Duplicate article detected",
-                "message": "An article with identical parameters was created within the last 24 hours.",
-                "existing_job": existing_job.model_dump(mode="json") if existing_job else None,
-                "article_id": e.article_id,
-            },
+        duplicate = DuplicateArticle(
+            error="Duplicate article detected",
+            message="An article with identical parameters was created within the last 24 hours.",
+            existing_job=existing_job,
+            article_id=e.article_id,
         )
+        raise HTTPException(status_code=409, detail=duplicate.model_dump(mode="json"))
     except EnqueueError as e:
         raise HTTPException(status_code=503, detail=str(e))
     except DomainError as e:
@@ -191,7 +195,11 @@ async def generate_article(
     )
 
 
-@router.get("/{article_id}", response_model=ArticleResponse)
+@router.get(
+    "/{article_id}",
+    response_model=ArticleResponse,
+    responses={**auth_errors(), **unavailable_errors(), **article_errors()},
+)
 async def get_article(
     article_id: str,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -205,7 +213,7 @@ async def get_article(
     return ArticleResponse(**response_data)
 
 
-@router.get("/{article_id}/content")
+@router.get("/{article_id}/content", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def get_article_content(
     article_id: str,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -223,7 +231,11 @@ async def get_article_content(
     return Response(content=article.content, media_type="text/markdown")
 
 
-@router.get("/{article_id}/vocabularies", response_model=list[VocabularyResponse])
+@router.get(
+    "/{article_id}/vocabularies",
+    response_model=list[VocabularyResponse],
+    responses={**auth_errors(), **unavailable_errors(), **article_errors()},
+)
 async def get_article_vocabularies(
     article_id: str,
     current_user: UserResponse = Depends(get_current_user_required),
@@ -265,7 +277,7 @@ async def get_article_vocabularies(
     ]
 
 
-@router.delete("/{article_id}")
+@router.delete("/{article_id}", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def delete_article(
     article_id: str,
     current_user: UserResponse = Depends(get_current_user_required),

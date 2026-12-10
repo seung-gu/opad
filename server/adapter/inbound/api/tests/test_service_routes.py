@@ -103,11 +103,14 @@ class TestGenerateRoute(ServiceRouteTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(len(self.job_queue.queue), 0)
 
-    def test_generate_same_request_twice_is_409(self):
-        self.client.post("/articles/generate", json=GENERATE)
+    def test_generate_same_request_twice_is_409_with_the_existing_article(self):
+        first = self.client.post("/articles/generate", json=GENERATE).json()
         response = self.client.post("/articles/generate", json=GENERATE)
 
         self.assertEqual(response.status_code, 409)
+        detail = response.json()["detail"]
+        self.assertEqual(detail["article_id"], first["article_id"])
+        self.assertEqual(detail["existing_job"]["id"], first["job_id"])
         self.assertEqual(len(self.job_queue.queue), 1)
 
     def test_generate_force_skips_duplicate_check(self):
@@ -178,6 +181,12 @@ class TestPublishRoute(ServiceRouteTestCase):
         self.assertIsNone(body["length"])
         self.assertIsNone(body["topic"])
         self.assertEqual(body["start"], "publish")
+
+    def test_listing_with_an_unknown_status_is_422_in_fastapi_shape(self):
+        response = self.client.get("/articles?status=bogus")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"][0]["loc"], ["query", "status"])
 
 
 if __name__ == "__main__":

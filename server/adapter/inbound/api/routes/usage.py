@@ -10,6 +10,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
+from adapter.inbound.api.error import article_errors, auth_errors, unavailable_errors
 from adapter.inbound.api.models import TokenUsageResponse, TokenUsageSummary, UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from port.outbound.repository.article import ArticleRepository
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/usage", tags=["usage"])
 
 
-@router.get("/me", response_model=TokenUsageSummary)
+@router.get("/me", response_model=TokenUsageSummary, responses={**auth_errors(), **unavailable_errors()})
 async def get_my_usage(
     days: int = Query(default=30, ge=1, le=365, description="Number of days to look back"),
     current_user: UserResponse = Depends(get_current_user_required),
@@ -53,7 +54,11 @@ async def get_my_usage(
     return summary
 
 
-@router.get("/articles/{article_id}", response_model=list[TokenUsageResponse])
+@router.get(
+    "/articles/{article_id}",
+    response_model=list[TokenUsageResponse],
+    responses={**auth_errors(), **unavailable_errors(), **article_errors()},
+)
 async def get_article_usage(
     article_id: str,
     current_user: UserResponse = Depends(get_current_user_required),

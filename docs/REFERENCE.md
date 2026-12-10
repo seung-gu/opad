@@ -305,6 +305,21 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 ## Detailed API Endpoint Documentation
 
+### Error Responses
+
+Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/api-types`), written from `adapter/inbound/api/error.py`. Bodies are `{"detail": "<sentence>"}` unless noted. The sections below show only examples.
+
+| Code | When | Endpoints |
+|------|------|-----------|
+| 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`); the password is too weak | `POST /articles`, `POST /auth/register` |
+| 401 | `Missing or invalid authentication token`: no token, or it is invalid, expired or for a user that no longer exists. `POST /auth/login` sends `Invalid email or password` | Every endpoint that needs a login, `POST /auth/login` |
+| 403, 404 | The article or vocabulary entry belongs to another user, or was not found | Endpoints that take an id |
+| 409 | The email is taken; the same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /auth/register`, `POST /articles/generate` |
+| 422 | The request does not fit its model (FastAPI's `detail` list) | Every endpoint with a body or query |
+| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary` |
+| 502, 504 | The LLM failed (for example a wrong key), or did not answer in time | `POST /dictionary/search` |
+| 503 | The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later | Endpoints that use MongoDB, Redis or the LLM |
+
 ### Articles Endpoints
 
 #### POST /articles
@@ -639,7 +654,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 **Response** (401 - Unauthorized):
 ```json
 {
-  "detail": "Not authenticated"
+  "detail": "Missing or invalid authentication token"
 }
 ```
 
@@ -1591,46 +1606,6 @@ result = parse_json_from_content(content)
 content = 'The result is {"lemma": "hello"} as requested.'
 result = parse_json_from_content(content)
 # => {'lemma': 'hello'}
-```
-
----
-
-#### get_llm_error_response()
-
-**Module**: `utils/llm.py`
-
-**Description**: Convert LLM-related exceptions to HTTP status codes and error messages.
-
-**Signature**:
-```python
-def get_llm_error_response(e: Exception) -> tuple[int, str]
-```
-
-**Parameters**:
-- `e`: Exception to handle
-
-**Returns**: Tuple of `(status_code: int, detail_message: str)`
-
-**Error Mapping**:
-- `litellm.AuthenticationError` → `(401, "LLM provider authentication failed")`
-- `litellm.RateLimitError` → `(429, "LLM provider rate limit exceeded")`
-- `litellm.Timeout` → `(504, "LLM provider timeout")`
-- `litellm.ServiceUnavailableError` → `(503, "LLM provider service unavailable")`
-- `litellm.APIError` → `(502, "LLM provider API error")`
-- `ValueError` → `(400, "Invalid request: {error}")`
-- `RuntimeError` → `(500, "LLM provider error: {error}")`
-- Other exceptions → `(500, "Internal server error")`
-
-**Example**:
-```python
-from utils.llm import call_llm_with_tracking, get_llm_error_response
-from fastapi import HTTPException
-
-try:
-    content, stats = await call_llm_with_tracking(messages=[...])
-except Exception as e:
-    status_code, detail = get_llm_error_response(e)
-    raise HTTPException(status_code=status_code, detail=detail)
 ```
 
 ---

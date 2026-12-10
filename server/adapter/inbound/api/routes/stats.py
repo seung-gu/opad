@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
 from adapter.inbound.api.dependencies import get_job_queue
+from adapter.inbound.api.error import auth_errors, unavailable_errors
 from adapter.inbound.api.models import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/stats", tags=["stats"])
 
 
-@router.get("")
+@router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def get_stats(
     _current_user: UserResponse = Depends(get_current_user_required),
     job_queue: JobQueuePort = Depends(get_job_queue),

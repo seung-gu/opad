@@ -259,6 +259,36 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
 
     @patch.object(DictionaryService, "lookup")
+    def test_search_word_with_a_wrong_llm_key_is_502_not_401(self, mock_lookup):
+        """A wrong LLM key is the server's fault; a 401 would log the user out."""
+        from port.outbound.llm import LLMAuthError
+
+        self._setup_overrides()
+
+        mock_lookup.side_effect = LLMAuthError("Invalid API key")
+
+        response = self.client.post(
+            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
+        )
+
+        self.assertEqual(response.status_code, 502)
+
+    @patch.object(DictionaryService, "lookup")
+    def test_search_word_with_llm_rate_limit_is_503(self, mock_lookup):
+        """A rate limited LLM may pass if tried again later."""
+        from port.outbound.llm import LLMRateLimitError
+
+        self._setup_overrides()
+
+        mock_lookup.side_effect = LLMRateLimitError("Rate limit exceeded")
+
+        response = self.client.post(
+            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
+        )
+
+        self.assertEqual(response.status_code, 503)
+
+    @patch.object(DictionaryService, "lookup")
     def test_search_word_with_verb_conjugations(self, mock_lookup):
         """Test word search for verb with conjugations."""
         self._setup_overrides()

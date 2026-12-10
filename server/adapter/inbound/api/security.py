@@ -84,32 +84,12 @@ def get_current_user(
     return _to_response(user)
 
 
-def get_current_user_required(
-    credentials: HTTPAuthorizationCredentials | None = Depends(security),
-    user_repo: UserRepository = Depends(get_user_repo),
-) -> UserResponse:
+def get_current_user_required(user: UserResponse | None = Depends(get_current_user)) -> UserResponse:
     """Get current authenticated user (required). Raises 401 if not authenticated."""
-    if not credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user_id = verify_token(credentials.credentials)
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = user_repo.get_by_id(user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
+            detail="Missing or invalid authentication token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
-    return _to_response(user)
+    return user
