@@ -71,7 +71,7 @@ async def search_word(
     except HTTPException:
         raise
     except LLMError as e:
-        logger.error("LLM error", extra={"word": request.word, "error": repr(e)})
+        logger.exception("LLM error", extra={"word": request.word})
         raise llm_error(e)
     except Exception as e:
         logger.error(
