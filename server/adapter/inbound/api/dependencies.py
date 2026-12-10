@@ -23,7 +23,7 @@ def _get_db():
 
 
 def get_services() -> ApiServices:
-    """Services for routes that go through a service (auth, dictionary, article generation)."""
+    """Services for routes that go through a service (auth, dictionary, article generation and publishing)."""
     return bootstrap_api(_get_db())
 
 

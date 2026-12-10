@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from port.inbound.article_submission import ArticleSubmissionServicePort
 from port.inbound.auth import AuthServicePort
 from port.inbound.dictionary import DictionaryServicePort
+from port.inbound.publish import PublishServicePort
 
 
 @dataclass
@@ -16,3 +17,4 @@ class ApiServices:
     auth: AuthServicePort
     dictionary: DictionaryServicePort
     article_submission: ArticleSubmissionServicePort
+    publish: PublishServicePort

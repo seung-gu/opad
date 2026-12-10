@@ -39,7 +39,11 @@ export interface paths {
          */
         get: operations["list_articles_articles_get"];
         put?: never;
-        post?: never;
+        /**
+         * Publish Article
+         * @description Save an article as it is, after the checks every saved article passes. No duplicate check.
+         */
+        post: operations["publish_article_articles_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -432,16 +436,18 @@ export interface components {
             /** Language */
             language: string;
             /** Length */
-            length: string;
+            length?: string | null;
+            /** Level */
+            level?: string | null;
             /**
-             * Level
-             * @enum {string}
+             * Start
+             * @description The step the article started at: find, rewrite or publish
              */
-            level: "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
+            start: string;
             /** @description Article status */
             status: components["schemas"]["ArticleStatus"];
             /** Topic */
-            topic: string;
+            topic?: string | null;
             /**
              * User Id
              * @description User ID for multi-user support
@@ -630,6 +636,23 @@ export interface components {
             tokens: number;
         };
         /**
+         * PublishRequest
+         * @description Request model for publishing an article as it is, without generating it.
+         */
+        PublishRequest: {
+            /**
+             * Content
+             * @description The article in markdown, title first
+             */
+            content: string;
+            /** Language */
+            language: string;
+            /** Level */
+            level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
+            /** @description Where the article came from; shown above it */
+            source?: components["schemas"]["SourceInfo"] | null;
+        };
+        /**
          * RegisterRequest
          * @description Request model for user registration.
          */
@@ -711,6 +734,22 @@ export interface components {
              * @description All words in sentence belonging to this lemma (e.g., for separable verbs)
              */
             related_words?: string[] | null;
+        };
+        /**
+         * SourceInfo
+         * @description Source metadata from the original news article.
+         */
+        SourceInfo: {
+            /** Author */
+            author?: string | null;
+            /** Publication Date */
+            publication_date?: string | null;
+            /** Source Name */
+            source_name: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * TokenUsageResponse
@@ -1129,6 +1168,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_article_articles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticleResponse"];
                 };
             };
             /** @description Validation Error */

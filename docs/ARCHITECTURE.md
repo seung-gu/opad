@@ -573,6 +573,7 @@ In-memory adapters for unit testing. No external dependencies required.
 | `auth` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
 | `dictionary` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
 | `article_submission` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+| `publish` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
 
 `get_nlp()` returns the `StanzaAdapter` through `@lru_cache(maxsize=1)`, so the German pipeline (~349MB) loads once per process. The API `lifespan` calls `get_nlp().preload()` at startup. `shared_job_queue()` does the same for `RedisJobQueueAdapter`, which keeps one Redis client and reconnects on its own; `dependencies.get_job_queue()` returns the same instance.
 

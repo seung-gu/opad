@@ -23,6 +23,7 @@ from domain.model.token_usage import LLMCallResult
 from domain.model.vocabulary import GrammaticalInfo, LookupResult
 from port.inbound.article_submission import ArticleSubmissionServicePort
 from port.inbound.auth import AuthServicePort
+from port.inbound.publish import PublishServicePort
 from services.dictionary_service import DictionaryService
 
 
@@ -95,6 +96,7 @@ class TestSearchWordRoute(unittest.TestCase):
                 FakeDictionaryAdapter(), FakeLLMAdapter(), FakeNLPAdapter(), self.mock_token_repo
             ),
             article_submission=create_autospec(ArticleSubmissionServicePort, instance=True),
+            publish=create_autospec(PublishServicePort, instance=True),
         )
 
     @patch.object(DictionaryService, "lookup")

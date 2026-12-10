@@ -44,19 +44,30 @@
             "type": "string"
           },
           "length": {
-            "title": "Length",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
           },
           "level": {
-            "enum": [
-              "A1",
-              "A2",
-              "B1",
-              "B2",
-              "C1",
-              "C2"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Level",
+            "title": "Level"
+          },
+          "start": {
+            "description": "The step the article started at: find, rewrite or publish",
+            "title": "Start",
             "type": "string"
           },
           "status": {
@@ -64,8 +75,15 @@
             "description": "Article status"
           },
           "topic": {
-            "title": "Topic",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
           },
           "user_id": {
             "anyOf": [
@@ -83,9 +101,7 @@
         "required": [
           "id",
           "language",
-          "level",
-          "length",
-          "topic",
+          "start",
           "status",
           "created_at"
         ],
@@ -438,6 +454,58 @@
         "title": "OperationUsage",
         "type": "object"
       },
+      "PublishRequest": {
+        "description": "Request model for publishing an article as it is, without generating it.",
+        "properties": {
+          "content": {
+            "description": "The article in markdown, title first",
+            "maxLength": 50000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A1",
+                  "A2",
+                  "B1",
+                  "B2",
+                  "C1",
+                  "C2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the article came from; shown above it"
+          }
+        },
+        "required": [
+          "content",
+          "language"
+        ],
+        "title": "PublishRequest",
+        "type": "object"
+      },
       "RegisterRequest": {
         "description": "Request model for user registration.",
         "properties": {
@@ -623,6 +691,58 @@
           "definition"
         ],
         "title": "SearchResponse",
+        "type": "object"
+      },
+      "SourceInfo": {
+        "description": "Source metadata from the original news article.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "publication_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Date"
+          },
+          "source_name": {
+            "title": "Source Name",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "source_name"
+        ],
+        "title": "SourceInfo",
         "type": "object"
       },
       "TokenUsageResponse": {
@@ -1433,6 +1553,51 @@
           }
         ],
         "summary": "List Articles",
+        "tags": [
+          "articles"
+        ]
+      },
+      "post": {
+        "description": "Save an article as it is, after the checks every saved article passes. No duplicate check.",
+        "operationId": "publish_article_articles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Article",
         "tags": [
           "articles"
         ]
