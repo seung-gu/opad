@@ -6,7 +6,7 @@ Routes spread these into `responses=`. FastAPI already writes the success respon
 from fastapi import HTTPException, status
 from pydantic import BaseModel
 
-from adapter.inbound.api.models import DuplicateArticleResponse, ErrorResponse, PublishRejectedResponse
+from adapter.inbound.api.models.error import DuplicateArticleResponse, ErrorResponse, PublishRejectedResponse
 from port.outbound.llm import LLMError, LLMRateLimitError, LLMTimeoutError
 
 # Why an LLM call failed, by status code. The response detail and OpenAPI share these.

@@ -7,17 +7,14 @@ Endpoints:
 """
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.dependencies import get_vocab_repo
 from adapter.inbound.api.error import auth_errors, server_errors, unavailable_errors, vocabulary_errors
-from adapter.inbound.api.models import (
-    UserResponse,
-    VocabularyCountResponse,
-    VocabularyRequest,
-    VocabularyResponse,
-)
+from adapter.inbound.api.models.user import UserResponse
+from adapter.inbound.api.models.vocabulary import VocabularyCountResponse, VocabularyRequest, VocabularyResponse
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.errors import PermissionDeniedError
 from domain.model.vocabulary import GrammaticalInfo, Vocabulary
@@ -35,8 +32,8 @@ router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 )
 async def add_vocabulary(
     request: VocabularyRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ):
     """Add a word to vocabulary list."""
     vocab = Vocabulary.create(
@@ -101,11 +98,11 @@ async def add_vocabulary(
     responses={**auth_errors(), **unavailable_errors()},
 )
 async def get_vocabularies_list(
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
     language: str | None = None,
     skip: int = 0,
     limit: int = 100,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
 ):
     """Get aggregated vocabulary list grouped by lemma with counts."""
     limit = min(limit, 1000)
@@ -159,8 +156,8 @@ async def get_vocabularies_list(
 )
 async def delete_vocabulary_word(
     vocabulary_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ):
     """Delete a vocabulary word."""
     vocab = repo.get_by_id(vocabulary_id)

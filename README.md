@@ -171,7 +171,9 @@ A **pre-commit hook** (`.pre-commit-config.yaml`, installed with `uv run pre-com
 ```bash
 # Triggered when modifying any of these files:
 server/adapter/inbound/api/main.py
-server/adapter/inbound/api/models.py
+server/adapter/inbound/api/error.py
+server/adapter/inbound/api/security.py
+server/adapter/inbound/api/models/*.py
 server/adapter/inbound/api/routes/*.py
 server/adapter/inbound/api/dependencies.py
 ```

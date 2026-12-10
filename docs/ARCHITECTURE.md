@@ -137,7 +137,7 @@ sequenceDiagram
 | **Worker** | **CrewAI** | Function Call (via ArticleGeneratorPort / CrewAIArticleGenerator) | Article 생성 |
 | **Worker** | **MongoDB** | (via Repository adapters) | Article content 저장 (ArticleRepository), Token usage 저장 (TokenUsageRepository) |
 
-**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 `get_services()`로 서비스를 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
+**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 서비스별 getter(`get_auth_service()` 등)로 쓰는 서비스 하나만 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
 
 ### Redis 데이터 구조
 
@@ -415,7 +415,7 @@ Domain models and services raise these exceptions; route handlers catch and map 
 
 #### HTTP Error Responses (`adapter/inbound/api/error.py`)
 
-FastAPI writes only the success response and its own 422 into OpenAPI. A code a route or a dependency raises with `HTTPException` is written there through `responses=`, so the web and app types know which codes each endpoint can return. `error.py` holds those `responses=` groups (`auth_errors()`, `unavailable_errors()`, `article_errors()`, `llm_errors()` and others), and every route spreads the groups it can raise: `responses={**auth_errors(), **unavailable_errors(), **article_errors()}`. `llm_error()` turns a failed LLM call into 504 (timeout), 503 (rate limited or overloaded) or 502 (a wrong key or another LLM failure; a 401 would read as the user's login failing). The error bodies are `ErrorResponse` (`{"detail": "<sentence>"}`) in `models.py`, except the publish rejection (400, `PublishRejectedResponse`) and the duplicate generation (409, `DuplicateArticleResponse`).
+FastAPI writes only the success response and its own 422 into OpenAPI. A code a route or a dependency raises with `HTTPException` is written there through `responses=`, so the web and app types know which codes each endpoint can return. `error.py` holds those `responses=` groups (`auth_errors()`, `unavailable_errors()`, `article_errors()`, `llm_errors()` and others), and every route spreads the groups it can raise: `responses={**auth_errors(), **unavailable_errors(), **article_errors()}`. `llm_error()` turns a failed LLM call into 504 (timeout), 503 (rate limited or overloaded) or 502 (a wrong key or another LLM failure; a 401 would read as the user's login failing). The error bodies are `ErrorResponse` (`{"detail": "<sentence>"}`) in `models/error.py`, except the publish rejection (400, `PublishRejectedResponse`) and the duplicate generation (409, `DuplicateArticleResponse`).
 
 ### Ports (`server/port/`)
 
@@ -570,14 +570,14 @@ In-memory adapters for unit testing. No external dependencies required.
 
 #### API (`server/bootstrap/api.py`)
 
-`bootstrap_api(db)` fills `ApiServices` (`adapter/inbound/api/api_services.py`), a dataclass whose fields are typed by inbound port. `ApiServices` holds only port types, so code that needs the type (routes, tests) does not depend on `bootstrap/api.py`. The routes still load the adapters at runtime through `dependencies.get_services()`:
+Each service has its own builder, which takes the database and returns the service with the real adapters. Routes get a service through its getter in `dependencies.py`, typed by inbound port, so a route depends only on the port it calls:
 
-| Field | Port | Built from |
-|-------|------|------------|
-| `auth` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
-| `dictionary` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
-| `article_submission` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
-| `publish` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
+| Builder | Port | Builds |
+|---------|------|--------|
+| `build_auth_service(db)` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
+| `build_dictionary_service(db)` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
+| `build_article_submission_service(db)` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
+| `build_publish_service(db)` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
 
 `get_nlp()` returns the `StanzaAdapter` through `@lru_cache(maxsize=1)`, so the German pipeline (~349MB) loads once per process. The API `lifespan` calls `get_nlp().preload()` at startup. `shared_job_queue()` does the same for `RedisJobQueueAdapter`, which keeps one Redis client and reconnects on its own; `dependencies.get_job_queue()` returns the same instance.
 
@@ -587,14 +587,17 @@ Factory functions are injected into route handlers via `Depends()`. A private `_
 
 | Factory | Returns | Used by |
 |---------|---------|---------|
-| `get_services()` | `ApiServices` (calls `bootstrap_api(_get_db())`) | `auth.py` (register, login), `dictionary.py` (search), `articles.py` (generate) |
+| `get_auth_service()` | `AuthServicePort` (calls `build_auth_service(_get_db())`) | `auth.py` (register, login) |
+| `get_dictionary_service()` | `DictionaryServicePort` (calls `build_dictionary_service(_get_db())`) | `dictionary.py` (search) |
+| `get_article_submission_service()` | `ArticleSubmissionServicePort` (calls `build_article_submission_service(_get_db())`) | `articles.py` (generate) |
+| `get_publish_service()` | `PublishServicePort` (calls `build_publish_service(_get_db())`) | `articles.py` (publish) |
 | `get_article_repo()` | `ArticleRepository` (`MongoArticleRepository`) | `articles.py` (list, get, content, vocabularies, delete), `usage.py` |
 | `get_user_repo()` | `UserRepository` (`MongoUserRepository`) | `security.py` (current user lookup) |
 | `get_token_usage_repo()` | `TokenUsageRepository` (`MongoTokenUsageRepository`) | `usage.py` |
 | `get_vocab_repo()` | `VocabularyRepository` (`MongoVocabularyRepository`) | `vocabulary.py`, `articles.py` (vocabularies) |
 | `get_job_queue()` | `JobQueuePort` (`RedisJobQueueAdapter`) | `jobs.py`, `stats.py`, `health.py` |
 
-`get_services()` runs `bootstrap_api()` on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
+The service getters build their service on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
 
 Note: `get_vocab_repo()` returns `MongoVocabularyRepository`, which satisfies `VocabularyRepository` via duck typing.
 
@@ -734,16 +737,16 @@ Token usage records are created via the `TokenUsage.from_llm_result()` domain fa
 
 #### Dictionary API (`server/adapter/inbound/api/routes/dictionary.py`)
 
-The route handler injects `ApiServices` via `Depends(get_services)` and calls `services.dictionary.lookup()` (`DictionaryServicePort`). The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `bootstrap_api()`, so the route passes only request data. Token usage tracking is handled internally by the service:
+The route handler injects `DictionaryServicePort` via `Depends(get_dictionary_service)` and calls `dictionary.lookup()`. The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `build_dictionary_service()`, so the route passes only request data. Token usage tracking is handled internally by the service:
 
 ```python
 @router.post("/search", response_model=SearchResponse)
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    services: ApiServices = Depends(get_services),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
-    result = await services.dictionary.lookup(
+    result = await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
@@ -776,20 +779,20 @@ router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 @router.post("/vocabulary", response_model=VocabularyResponse)
 async def add_vocabulary(
     request: VocabularyRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.get("/vocabularies", response_model=list[VocabularyCountResponse])
 async def get_vocabularies_list(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.delete("/vocabularies/{vocabulary_id}")
 async def delete_vocabulary_word(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 ```
 
@@ -799,9 +802,9 @@ async def delete_vocabulary_word(
 ```python
 @router.get("/me", response_model=TokenUsageSummary)
 async def get_my_usage(
-    days: int = Query(default=30, ge=1, le=365),
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
 ):
     # Get aggregated summary via injected repository
     summary = repo.get_user_summary(user_id=current_user.id, days=days)
@@ -828,9 +831,9 @@ async def get_my_usage(
 @router.get("/articles/{article_id}", response_model=list[TokenUsageResponse])
 async def get_article_usage(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    article_repo: ArticleRepository = Depends(get_article_repo),
-    token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
+    token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
     # Verify article ownership via injected ArticleRepository
     article = article_repo.get_by_id(article_id)
@@ -946,11 +949,11 @@ Worker main.py
 
 ### Article Submission (API-side)
 
-`ArticleSubmissionService.submit_generation()` handles the API-side submission flow. The service holds `repo` and `job_queue` from `bootstrap_api()`:
+`ArticleSubmissionService.submit_generation()` handles the API-side submission flow. The service holds `repo` and `job_queue` from `build_article_submission_service()`:
 
 ```
 POST /articles/generate
-  └── services.article_submission.submit_generation(inputs, user_id, force)
+  └── article_submission.submit_generation(inputs, user_id, force)
          ├── _check_duplicate(repo, job_queue, inputs, force, user_id)
          │     └── raises DuplicateArticleError if duplicate found
          ├── Article.create(inputs, user_id)  # factory with generated IDs
@@ -1155,12 +1158,12 @@ repo.save(vocab)
 
 #### API Model Enhancements
 
-**Conjugations.__bool__()** (`server/adapter/inbound/api/models.py:18-20`):
+**Conjugations.__bool__()** (`server/adapter/inbound/api/models/vocabulary.py:22-27`):
 - Enables truthiness checking: `if conjugations:` returns False when all fields (present, past, perfect) are None
 - Simplifies validation logic by treating empty Conjugations as falsy
 - Backend can check conjugation presence without explicit null checks
 
-**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models.py:106-116`):
+**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models/vocabulary.py:77-87`):
 - Automatic conversion from Conjugations model to dict before database storage
 - Returns None if conjugations object is empty (using `__bool__` check)
 - Handles both dict and Conjugations input types
@@ -1386,17 +1389,16 @@ opad/
 │   │       └── article_generator.py    # ArticleGeneratorPort Protocol
 │   │
 │   ├── bootstrap/        # Composition roots (build services with the real adapters)
-│   │   ├── api.py        # get_nlp() / shared_job_queue() (one per process), bootstrap_api(db) -> ApiServices
+│   │   ├── api.py        # get_nlp() / shared_job_queue() (one per process), build_*_service(db) per service
 │   │   └── worker.py     # bootstrap_worker(db) -> WorkerContainer(repo, job_queue, generation)
 │   │
 │   ├── adapter/          # Adapter layer (hexagonal architecture)
 │   │   ├── inbound/
 │   │   │   ├── api/                    # API 서비스 (FastAPI)
 │   │   │   │   ├── main.py             # FastAPI 앱 진입점 (lifespan pattern)
-│   │   │   │   ├── dependencies.py     # Depends() factories (get_services + repository/job queue getters)
-│   │   │   │   ├── api_services.py     # ApiServices (services the routes call, typed by inbound port)
+│   │   │   │   ├── dependencies.py     # Depends() factories (service, repository and job queue getters)
 │   │   │   │   ├── error.py            # Error responses the routes raise, written into OpenAPI
-│   │   │   │   ├── models.py           # Pydantic 모델 (Article, Job)
+│   │   │   │   ├── models/             # Request/response models: article, vocabulary, user, usage, error
 │   │   │   │   ├── security.py         # JWT auth dependencies
 │   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary
 │   │   │   ├── worker/                 # Worker 서비스 (Python)
@@ -1478,7 +1480,7 @@ opad/
 |------|------|--------|------|
 | `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
 | `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, PublishServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
-| `server/bootstrap/` | Composition roots: `api.py` (`bootstrap_api`), `worker.py` (`bootstrap_worker`) | - | - |
+| `server/bootstrap/` | Composition roots: `api.py` (`build_*_service`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
 | `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |
 | `server/adapter/inbound/api/` | CRUD + Job enqueue + Dictionary API | Python (FastAPI) | 8001 (default) |

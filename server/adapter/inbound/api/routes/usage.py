@@ -6,12 +6,14 @@ This module handles token usage tracking and analytics:
 """
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
 from adapter.inbound.api.error import article_errors, auth_errors, unavailable_errors
-from adapter.inbound.api.models import TokenUsageResponse, TokenUsageSummary, UserResponse
+from adapter.inbound.api.models.usage import TokenUsageResponse, TokenUsageSummary
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.token_usage import TokenUsageRepository
@@ -23,9 +25,9 @@ router = APIRouter(prefix="/usage", tags=["usage"])
 
 @router.get("/me", response_model=TokenUsageSummary, responses={**auth_errors(), **unavailable_errors()})
 async def get_my_usage(
-    days: int = Query(default=30, ge=1, le=365, description="Number of days to look back"),
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
+    days: Annotated[int, Query(ge=1, le=365, description="Number of days to look back")] = 30,
 ):
     """Get current user's token usage summary.
 
@@ -61,9 +63,9 @@ async def get_my_usage(
 )
 async def get_article_usage(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    article_repo: ArticleRepository = Depends(get_article_repo),
-    token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
+    token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
     """Get token usage records for a specific article.
 

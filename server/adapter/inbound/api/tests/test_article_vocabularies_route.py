@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from adapter.inbound.api.dependencies import get_article_repo, get_vocab_repo
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models import UserResponse
+from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
