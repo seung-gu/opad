@@ -1,6 +1,7 @@
 """Job-related API routes."""
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 @router.get("/{job_id}", response_model=JobResponse, responses=job_errors())
 async def get_job_status(
     job_id: str,
-    job_queue: JobQueuePort = Depends(get_job_queue),
+    job_queue: Annotated[JobQueuePort, Depends(get_job_queue)],
 ):
     """Get job status by ID."""
     status_data = job_queue.get_status(job_id)

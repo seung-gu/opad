@@ -1021,7 +1021,7 @@ def save(
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo)
+token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 usage_id = token_usage_repo.save(
     user_id="user-123",
@@ -1066,7 +1066,7 @@ class TokenUsageSummary:
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-repo: TokenUsageRepository = Depends(get_token_usage_repo)
+repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 summary = repo.get_user_summary("user-123", days=7)
 print(f"Total cost (7 days): ${summary.total_cost:.4f}")
@@ -1118,7 +1118,7 @@ class TokenUsage:
 from adapter.inbound.api.dependencies import get_token_usage_repo
 from port.outbound.repository.token_usage import TokenUsageRepository
 
-repo: TokenUsageRepository = Depends(get_token_usage_repo)
+repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)]
 
 usage_records = repo.get_by_article("article-123")
 total_cost = sum(record.estimated_cost for record in usage_records)
@@ -1495,8 +1495,8 @@ from port.inbound.dictionary import DictionaryServicePort
 @router.post("/search")
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryServicePort = Depends(get_dictionary_service),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
     # DictionaryService already holds DictionaryPort, LLMPort, NLPPort and
     # TokenUsageRepository (built in bootstrap/api.py), so only request data is passed.

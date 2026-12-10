@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timezone
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get("")
 async def health(
-    job_queue: JobQueuePort = Depends(get_job_queue),
+    job_queue: Annotated[JobQueuePort, Depends(get_job_queue)],
 ):
     """Health check endpoint with dependency status."""
     health_status = {

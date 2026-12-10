@@ -1,6 +1,7 @@
 """Database statistics API routes."""
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -20,8 +21,8 @@ router = APIRouter(prefix="/stats", tags=["stats"])
 
 @router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def get_stats(
-    _current_user: UserResponse = Depends(get_current_user_required),
-    job_queue: JobQueuePort = Depends(get_job_queue),
+    _current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    job_queue: Annotated[JobQueuePort, Depends(get_job_queue)],
 ):
     """Get MongoDB database and Redis statistics."""
     client = get_mongodb_client()

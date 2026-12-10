@@ -8,6 +8,7 @@ Endpoints:
 """
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -31,8 +32,8 @@ router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 )
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryServicePort = Depends(get_dictionary_service),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
     """Search for word definition and lemma using hybrid approach.
 

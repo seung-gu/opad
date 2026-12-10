@@ -743,8 +743,8 @@ The route handler injects `DictionaryServicePort` via `Depends(get_dictionary_se
 @router.post("/search", response_model=SearchResponse)
 async def search_word(
     request: SearchRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    dictionary: DictionaryServicePort = Depends(get_dictionary_service),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
     result = await dictionary.lookup(
         word=request.word,
@@ -779,20 +779,20 @@ router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 @router.post("/vocabulary", response_model=VocabularyResponse)
 async def add_vocabulary(
     request: VocabularyRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.get("/vocabularies", response_model=list[VocabularyCountResponse])
 async def get_vocabularies_list(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 
 @router.delete("/vocabularies/{vocabulary_id}")
 async def delete_vocabulary_word(
     ...,
-    repo: VocabularyRepository = Depends(get_vocab_repo),
+    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ): ...
 ```
 
@@ -802,9 +802,9 @@ async def delete_vocabulary_word(
 ```python
 @router.get("/me", response_model=TokenUsageSummary)
 async def get_my_usage(
-    days: int = Query(default=30, ge=1, le=365),
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
+    days: Annotated[int, Query(ge=1, le=365)] = 30,
 ):
     # Get aggregated summary via injected repository
     summary = repo.get_user_summary(user_id=current_user.id, days=days)
@@ -831,9 +831,9 @@ async def get_my_usage(
 @router.get("/articles/{article_id}", response_model=list[TokenUsageResponse])
 async def get_article_usage(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    article_repo: ArticleRepository = Depends(get_article_repo),
-    token_usage_repo: TokenUsageRepository = Depends(get_token_usage_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
+    token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
     # Verify article ownership via injected ArticleRepository
     article = article_repo.get_by_id(article_id)

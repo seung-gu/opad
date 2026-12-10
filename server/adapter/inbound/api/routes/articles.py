@@ -1,6 +1,7 @@
 """Article-related API routes."""
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -93,13 +94,13 @@ def _get_article_or_404(repo: ArticleRepository, article_id: str, check_deleted:
 
 @router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def list_articles(
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     skip: int = 0,
     limit: int = 20,
     status: ArticleStatus | None = None,
     language: str | None = None,
     level: str | None = None,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
 ):
     """Get article list with filters and pagination."""
     if limit > 100:
@@ -139,8 +140,8 @@ async def list_articles(
 )
 async def publish_article(
     request: PublishRequest,
-    current_user: UserResponse = Depends(get_current_user_required),
-    publish: PublishServicePort = Depends(get_publish_service),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    publish: Annotated[PublishServicePort, Depends(get_publish_service)],
 ):
     """Save an article as it is, after the checks every saved article passes. No duplicate check."""
     try:
@@ -159,9 +160,9 @@ async def publish_article(
 )
 async def generate_article(
     request: GenerateRequest,
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    article_submission: Annotated[ArticleSubmissionServicePort, Depends(get_article_submission_service)],
     force: bool = False,
-    current_user: UserResponse = Depends(get_current_user_required),
-    article_submission: ArticleSubmissionServicePort = Depends(get_article_submission_service),
 ):
     """Create article and start generation (unified endpoint)."""
     inputs = ArticleInputs(
@@ -206,8 +207,8 @@ async def generate_article(
 )
 async def get_article(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Get article metadata by ID."""
     article = _get_article_or_404(repo, article_id)
@@ -220,8 +221,8 @@ async def get_article(
 @router.get("/{article_id}/content", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def get_article_content(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Get article content (markdown)."""
     from fastapi.responses import Response
@@ -242,9 +243,9 @@ async def get_article_content(
 )
 async def get_article_vocabularies(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
-    vocab_repo: VocabularyRepository = Depends(get_vocab_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[ArticleRepository, Depends(get_article_repo)],
+    vocab_repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
 ):
     """Get vocabularies for a specific article."""
     article = _get_article_or_404(repo, article_id)
@@ -284,8 +285,8 @@ async def get_article_vocabularies(
 @router.delete("/{article_id}", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def delete_article(
     article_id: str,
-    current_user: UserResponse = Depends(get_current_user_required),
-    repo: ArticleRepository = Depends(get_article_repo),
+    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Soft delete article."""
     article = _get_article_or_404(repo, article_id, check_deleted=False)

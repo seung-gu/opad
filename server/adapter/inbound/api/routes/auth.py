@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import asdict
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -29,7 +30,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     status_code=status.HTTP_201_CREATED,
     responses={**unavailable_errors(), **register_errors(), **server_errors()},
 )
-async def register(request: RegisterRequest, auth: AuthServicePort = Depends(get_auth_service)):
+async def register(request: RegisterRequest, auth: Annotated[AuthServicePort, Depends(get_auth_service)]):
     """Register a new user."""
     try:
         user = auth.register(request.email, request.password, request.name)
@@ -48,7 +49,7 @@ async def register(request: RegisterRequest, auth: AuthServicePort = Depends(get
 
 
 @router.post("/login", response_model=AuthResponse, responses={**unavailable_errors(), **login_errors()})
-async def login(request: LoginRequest, auth: AuthServicePort = Depends(get_auth_service)):
+async def login(request: LoginRequest, auth: Annotated[AuthServicePort, Depends(get_auth_service)]):
     """Login user and return JWT token."""
     try:
         user = auth.authenticate(request.email, request.password)
@@ -63,7 +64,7 @@ async def login(request: LoginRequest, auth: AuthServicePort = Depends(get_auth_
 
 
 @router.get("/me", responses={**auth_errors(), **unavailable_errors()})
-async def get_me(current_user: UserResponse = Depends(get_current_user_required)):
+async def get_me(current_user: Annotated[UserResponse, Depends(get_current_user_required)]):
     """Get current authenticated user info."""
     user_dict = current_user.model_dump()
     user_response = {k: v for k, v in user_dict.items() if k != "password_hash"}
