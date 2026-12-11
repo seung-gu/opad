@@ -2,7 +2,6 @@
 
 import sys
 import unittest
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,14 +10,15 @@ sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
 
 from fastapi.testclient import TestClient
 
-from adapter.inbound.api.dependencies import get_article_repo, get_vocab_repo
+from adapter.inbound.api.dependencies import get_article_repo, get_vocabulary_service
 from adapter.inbound.api.main import app
 from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
-from domain.model.vocabulary import Vocabulary
+from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.vocabulary_service import VocabularyService
 
 
 class TestGetArticleVocabularies(unittest.TestCase):
@@ -47,7 +47,7 @@ class TestGetArticleVocabularies(unittest.TestCase):
         """Common setup for authenticated requests with fake repo."""
         app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
         app.dependency_overrides[get_article_repo] = lambda: self.repo
-        app.dependency_overrides[get_vocab_repo] = lambda: self.vocab_repo
+        app.dependency_overrides[get_vocabulary_service] = lambda: VocabularyService(self.vocab_repo)
 
     def _create_test_article(self, user_id="test-user-123", status=ArticleStatus.COMPLETED):
         """Create a test article in the fake repo."""
@@ -66,27 +66,25 @@ class TestGetArticleVocabularies(unittest.TestCase):
         """Test successful retrieval of article vocabularies."""
         self._setup_auth_and_repo()
         self._create_test_article()
-        self.vocab_repo.save(
-            Vocabulary(
-                id=str(uuid.uuid4()),
-                article_id=self.article_id,
-                word="testing",
-                lemma="test",
-                definition="a procedure",
-                sentence="This is a test.",
-                language="English",
-                created_at=datetime.now(timezone.utc),
-                user_id="test-user-123",
-            )
-        )
+        service = VocabularyService(self.vocab_repo)
+
+        def save(lemma: str, article_id: str) -> None:
+            entry = Entry(pos="noun", senses=(Sense(definition=f"a {lemma}"),))
+            word = Word(language="English", lemma=lemma, entries=(entry,), origin=Origin(source="api"))
+            service.save("test-user-123", WordLookup(word=word), article_id, lemma, "This is a test.", "span-1")
+
+        save("test", self.article_id)
+        save("test", "other-article")
+        save("trial", "other-article")
 
         response = self.client.get(f"/articles/{self.article_id}/vocabularies")
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(len(data), 1)
-        self.assertEqual(data[0]["lemma"], "test")
-        self.assertEqual(data[0]["article_id"], self.article_id)
+        # Only the cards that occurred in this article, each whole with its other occurrences
+        self.assertEqual([card["lemma"] for card in data], ["test"])
+        self.assertEqual(sorted(o["article_id"] for o in data[0]["occurrences"]), ["other-article", self.article_id])
+        self.assertNotIn("user_id", data[0])
 
     def test_get_article_vocabularies_article_not_found(self):
         """Test 404 response when article doesn't exist."""

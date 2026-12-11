@@ -17,7 +17,14 @@ from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.token_usage_repository import FakeTokenUsageRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.token_usage import TokenUsage
-from domain.model.vocabulary import GrammaticalInfo, LookupResult
+from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+
+
+def _lookup(lemma: str, definition: str, language: str = "English", **kwargs) -> WordLookup:
+    """A WordLookup of a word with one entry and one sense."""
+    entry = Entry(pos=kwargs.pop("pos", None), senses=(Sense(definition=definition),))
+    word = Word(language=language, lemma=lemma, entries=(entry,), origin=Origin(source="api"))
+    return WordLookup(word=word, **kwargs)
 
 
 def _make_usage(**kwargs) -> TokenUsage:
@@ -315,10 +322,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
         """Test that dictionary search passes the user_id to lookup (the token repo is in the service)."""
         self._setup_overrides()
 
-        mock_lookup.return_value = LookupResult(
-            lemma="test",
-            definition="a procedure",
-        )
+        mock_lookup.return_value = _lookup("test", "a procedure")
 
         response = self.client.post(
             "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
@@ -336,10 +340,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
         """Test that article_id from request is passed to lookup."""
         self._setup_overrides()
 
-        mock_lookup.return_value = LookupResult(
-            lemma="word",
-            definition="meaning",
-        )
+        mock_lookup.return_value = _lookup("word", "meaning")
 
         response = self.client.post(
             "/dictionary/search",
@@ -357,15 +358,11 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
 
     @patch("services.dictionary_service.DictionaryService.lookup")
     def test_dictionary_search_returns_correct_response(self, mock_lookup):
-        """Test that lookup result is correctly mapped to SearchResponse."""
+        """Test that the lookup result is the response, as it is."""
         self._setup_overrides()
 
-        mock_lookup.return_value = LookupResult(
-            lemma="gehen",
-            definition="to go",
-            related_words=["gehe"],
-            level="A1",
-            grammar=GrammaticalInfo(pos="verb"),
+        mock_lookup.return_value = _lookup(
+            "gehen", "to go", language="German", pos="verb", related_words=["gehe"], level="A1"
         )
 
         response = self.client.post(
@@ -374,7 +371,8 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
 
         assert response.status_code == 200
         data = response.json()
-        assert data["lemma"] == "gehen"
+        assert data["word"]["lemma"] == "gehen"
+        assert data["word"]["entries"][0]["pos"] == "verb"
         assert data["level"] == "A1"
         assert data["related_words"] == ["gehe"]
 

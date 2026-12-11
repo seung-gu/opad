@@ -1,7 +1,6 @@
 """Authentication routes (register, login)."""
 
 import logging
-from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -42,7 +41,7 @@ async def register(request: RegisterRequest, auth: Annotated[AuthServicePort, De
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
     token = create_access_token(user.id)
-    user_response = {k: v for k, v in asdict(user).items() if k != "password_hash"}
+    user_response = user.model_dump(exclude={"password_hash"})
 
     logger.info("User registered", extra={"userId": user.id, "email": request.email})
     return AuthResponse(token=token, user=user_response)
@@ -57,7 +56,7 @@ async def login(request: LoginRequest, auth: Annotated[AuthServicePort, Depends(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
     token = create_access_token(user.id)
-    user_response = {k: v for k, v in asdict(user).items() if k != "password_hash"}
+    user_response = user.model_dump(exclude={"password_hash"})
 
     logger.info("User logged in", extra={"userId": user.id, "email": request.email})
     return AuthResponse(token=token, user=user_response)

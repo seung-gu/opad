@@ -1,427 +1,116 @@
-"""Unit tests for sense selection service — Step 2 of dictionary lookup.
+"""Unit tests for sense selection — Step 2 of dictionary lookup.
 
 Tests cover:
-- select_best_sense() trivial path (no LLM call, returns DEFAULT_LABEL)
-- select_best_sense() LLM path (calls LLM, returns LLM label + stats)
-- select_best_sense() error fallback (LLM fails, returns DEFAULT_LABEL)
-- _pick_sense() with build_sense_listing returning None (trivial)
-- _pick_sense() with build_sense_listing returning string (non-trivial)
-- prompt construction includes sentence, word, and listing
+- select_meaning(): no LLM call when the word has one meaning, the LLM's answer read as an index,
+  and the first sense when the LLM fails
+- read_label(): "X.Y" and "X.Y.Z" read into the word's range
+- the prompt: sentence, word and the numbered listing of entries, senses and subsenses
 """
 
-import unittest
+import asyncio
 from unittest.mock import AsyncMock
 
-from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
-from adapter.outbound.fake.llm import FakeLLMAdapter
+import pytest
+
 from domain.model.token_usage import LLMCallResult
-from domain.model.vocabulary import SenseResult
-from services.sense_selection import (
-    DEFAULT_LABEL,
-    _build_sense_prompt,
-    select_best_sense,
+from domain.model.vocabulary import Entry, MeaningIndex, Origin, Sense, Subsense, Word
+from services.sense_selection import read_label, select_meaning
+
+STATS = LLMCallResult(model="gpt-4.1-mini", prompt_tokens=100, completion_tokens=10, total_tokens=110, estimated_cost=0)
+
+# Zug: an entry whose first sense has two subsenses and a second sense, then a second entry
+ZUG = Word(
+    language="German",
+    lemma="Zug",
+    entries=(
+        Entry(
+            pos="noun",
+            senses=(
+                Sense(definition="procession", subsenses=(Subsense(definition="train"), Subsense(definition="column"))),
+                Sense(definition="move in a game"),
+            ),
+        ),
+        Entry(pos="name", senses=(Sense(definition="a surname"),)),
+    ),
+    origin=Origin(source="api"),
 )
 
 
-class TestSelectBestSenseEmptyEntries(unittest.TestCase):
-    """Tests for select_best_sense() with empty entries."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.dictionary = FakeDictionaryAdapter()
-        self.llm = FakeLLMAdapter()
-
-    def test_empty_entries_returns_empty_sense_and_default_label(self):
-        """Empty entries returns empty SenseResult and DEFAULT_LABEL, no LLM call."""
-
-        async def run_test():
-            result, label, stats = await select_best_sense(
-                sentence="A sentence",
-                word="word",
-                entries=[],
-                dictionary=self.dictionary,
-                llm=self.llm,
-            )
-            self.assertIsInstance(result, SenseResult)
-            self.assertEqual(result.definition, "")
-            self.assertIsNone(result.examples)
-            self.assertEqual(label, DEFAULT_LABEL)
-            self.assertIsNone(stats)
-
-        import asyncio
-
-        asyncio.run(run_test())
+def _llm(answer: str) -> AsyncMock:
+    llm = AsyncMock()
+    llm.call.return_value = (answer, STATS)
+    return llm
 
 
-class TestSelectBestSenseTrivialPath(unittest.TestCase):
-    """Tests for select_best_sense() trivial case (no LLM needed)."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.dictionary = FakeDictionaryAdapter()
-        self.llm = FakeLLMAdapter()
-
-    def test_trivial_single_sense_no_llm_call(self):
-        """Trivial entries skip LLM, return DEFAULT_LABEL with SenseResult."""
-        entries = [
-            {
-                "senses": [
-                    {
-                        "definition": "Single definition",
-                        "examples": ["Example 1"],
-                    }
-                ]
-            }
-        ]
-
-        async def run_test():
-            result, label, stats = await select_best_sense(
-                sentence="The sentence context",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=self.llm,
-            )
-            # Should return the sense without LLM call
-            self.assertEqual(result.definition, "Single definition")
-            self.assertEqual(result.examples, ["Example 1"])
-            self.assertEqual(label, DEFAULT_LABEL)
-            self.assertIsNone(stats)  # No LLM call = no stats
-
-        import asyncio
-
-        asyncio.run(run_test())
-
-    def test_trivial_returns_sense_from_default_label(self):
-        """Trivial case calls get_sense with DEFAULT_LABEL."""
-        entries = [{"senses": [{"definition": "The definition"}]}]
-
-        async def run_test():
-            result, label, stats = await select_best_sense(
-                sentence="A sentence",
-                word="test",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=self.llm,
-            )
-            # get_sense should be called with DEFAULT_LABEL and entries
-            # Verify definition matches what get_sense returns for 0.0
-            self.assertEqual(result.definition, "The definition")
-            self.assertEqual(label, DEFAULT_LABEL)
-
-        import asyncio
-
-        asyncio.run(run_test())
+def _select(found: Word, llm) -> tuple[MeaningIndex, LLMCallResult | None]:
+    return asyncio.run(select_meaning("Der Zug fährt ab.", "Zug", found, llm, model="openai/gpt-4.1-mini"))
 
 
-class TestSelectBestSenseLLMPath(unittest.TestCase):
-    """Tests for select_best_sense() with LLM sense selection."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.dictionary = FakeDictionaryAdapter()
-
-    def test_non_trivial_calls_llm_and_returns_label(self):
-        """Non-trivial entries call LLM and use its label for sense extraction."""
-        entries = [
-            {
-                "senses": [
-                    {
-                        "definition": "Definition 1",
-                        "examples": ["Ex1"],
-                    },
-                    {
-                        "definition": "Definition 2",
-                        "examples": ["Ex2"],
-                    },
-                ]
-            }
-        ]
-        # Create mock LLM
-        mock_llm = AsyncMock()
-        stats = LLMCallResult(
-            model="gpt-4.1-mini",
-            prompt_tokens=100,
-            completion_tokens=10,
-            total_tokens=110,
-            estimated_cost=0.0001,
-            provider="openai",
+class TestSelectMeaning:
+    def test_one_meaning_needs_no_llm(self):
+        word = Word(
+            language="German",
+            lemma="Haus",
+            entries=(Entry(senses=(Sense(definition="house"),)),),
+            origin=Origin(source="api"),
         )
-        mock_llm.call.return_value = ("0.1", stats)
+        llm = _llm("1.0")
 
-        async def run_test():
-            result, label, returned_stats = await select_best_sense(
-                sentence="The sentence context",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Should call LLM
-            self.assertTrue(mock_llm.call.called)
-            # Should return LLM's label
-            self.assertEqual(label, "0.1")
-            # Should extract sense for label 0.1
-            self.assertEqual(result.definition, "Definition 2")
-            self.assertEqual(result.examples, ["Ex2"])
-            # Should return stats from LLM
-            self.assertEqual(returned_stats, stats)
+        assert _select(word, llm) == (MeaningIndex(), None)
+        llm.call.assert_not_called()
 
-        import asyncio
+    def test_a_sense_with_subsenses_asks_the_llm(self):
+        word = ZUG.model_copy(update={"entries": ZUG.entries[:1]})
+        index, _ = _select(word, _llm("0.0.1"))
 
-        asyncio.run(run_test())
+        assert index == MeaningIndex(entry=0, sense=0, subsense=1)
 
-    def test_llm_call_parameters(self):
-        """LLM is called with correct parameters."""
-        entries = [
-            {
-                "senses": [
-                    {"definition": "Def 1"},
-                    {"definition": "Def 2"},
-                ]
-            }
-        ]
-        mock_llm = AsyncMock()
-        stats = LLMCallResult(
-            model="gpt-4.1-mini",
-            prompt_tokens=100,
-            completion_tokens=10,
-            total_tokens=110,
-            estimated_cost=0.0001,
-            provider="openai",
-        )
-        mock_llm.call.return_value = ("0.0", stats)
+    def test_the_llm_answer_is_the_index(self):
+        llm = _llm("1.0")
 
-        async def run_test():
-            await select_best_sense(
-                sentence="Test sentence",
-                word="testword",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-                model="openai/gpt-4.1-mini",
-            )
-            # Verify LLM was called
-            mock_llm.call.assert_called_once()
-            # Get the call arguments
-            call_kwargs = mock_llm.call.call_args[1]
-            self.assertEqual(call_kwargs["model"], "openai/gpt-4.1-mini")
-            self.assertEqual(call_kwargs["temperature"], 0)
-            self.assertEqual(call_kwargs["timeout"], 15)
-            self.assertEqual(call_kwargs["max_tokens"], 10)
+        assert _select(ZUG, llm) == (MeaningIndex(entry=1, sense=0), STATS)
+        kwargs = llm.call.call_args.kwargs
+        assert kwargs["model"] == "openai/gpt-4.1-mini"
+        assert kwargs["temperature"] == 0
+        assert kwargs["timeout"] == 15
+        assert kwargs["max_tokens"] == 10
 
-        import asyncio
+    def test_prompt_has_the_sentence_word_and_numbered_listing(self):
+        llm = _llm("0.0")
+        _select(ZUG, llm)
+        prompt = llm.call.call_args.kwargs["messages"][0]["content"]
 
-        asyncio.run(run_test())
+        assert 'Sentence: "Der Zug fährt ab."' in prompt
+        assert 'Word: "Zug"' in prompt
+        assert "Reply with the number only" in prompt
+        assert "entries[0] (noun):\n  0.0 procession\n    0.0.0 train\n    0.0.1 column\n  0.1 move in a game" in prompt
+        assert "entries[1] (name):\n  1.0 a surname" in prompt
 
-    def test_llm_prompt_includes_sentence_word_and_listing(self):
-        """LLM prompt includes sentence, word, and sense listing."""
-        entries = [
-            {
-                "senses": [
-                    {"definition": "Def 1"},
-                    {"definition": "Def 2"},
-                ]
-            }
-        ]
-        mock_llm = AsyncMock()
-        stats = LLMCallResult(
-            model="gpt-4.1-mini",
-            prompt_tokens=100,
-            completion_tokens=10,
-            total_tokens=110,
-            estimated_cost=0.0001,
-            provider="openai",
-        )
-        mock_llm.call.return_value = ("0.0", stats)
+    @pytest.mark.parametrize("error", [RuntimeError("LLM failed"), TimeoutError("timeout"), ValueError("bad")])
+    def test_llm_failure_falls_back_to_the_first_sense(self, error):
+        llm = AsyncMock()
+        llm.call.side_effect = error
 
-        async def run_test():
-            await select_best_sense(
-                sentence="My test sentence",
-                word="myword",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Get the prompt from LLM call
-            call_args = mock_llm.call.call_args[1]
-            messages = call_args["messages"]
-            prompt = messages[0]["content"]
-            # Verify prompt contains required elements
-            self.assertIn("My test sentence", prompt)
-            self.assertIn("myword", prompt)
-            self.assertIn("0.0 Def 1", prompt)
-            self.assertIn("0.1 Def 2", prompt)
-
-        import asyncio
-
-        asyncio.run(run_test())
+        assert _select(ZUG, llm) == (MeaningIndex(), None)
 
 
-class TestSelectBestSenseErrorFallback(unittest.TestCase):
-    """Tests for select_best_sense() error handling."""
+class TestReadLabel:
+    def test_sense_and_subsense(self):
+        assert read_label(ZUG, "0.1") == MeaningIndex(entry=0, sense=1)
+        assert read_label(ZUG, "0.0.1") == MeaningIndex(entry=0, sense=0, subsense=1)
 
-    def setUp(self):
-        """Set up test fixtures."""
-        self.dictionary = FakeDictionaryAdapter()
+    def test_label_inside_other_text(self):
+        assert read_label(ZUG, "The answer is 1.0.") == MeaningIndex(entry=1, sense=0)
 
-    def test_llm_exception_falls_back_to_default(self):
-        """LLM exception causes fallback to DEFAULT_LABEL."""
-        entries = [
-            {
-                "senses": [
-                    {"definition": "Def 1"},
-                    {"definition": "Def 2"},
-                ]
-            }
-        ]
-        mock_llm = AsyncMock()
-        mock_llm.call.side_effect = RuntimeError("LLM failed")
+    def test_out_of_range_numbers_are_moved_into_range(self):
+        assert read_label(ZUG, "5.0") == MeaningIndex(entry=1, sense=0)
+        assert read_label(ZUG, "0.9") == MeaningIndex(entry=0, sense=1)
+        assert read_label(ZUG, "0.0.9") == MeaningIndex(entry=0, sense=0, subsense=1)
 
-        async def run_test():
-            result, label, stats = await select_best_sense(
-                sentence="A sentence",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Should return DEFAULT_LABEL on error
-            self.assertEqual(label, DEFAULT_LABEL)
-            # Should return sense for DEFAULT_LABEL
-            self.assertEqual(result.definition, "Def 1")
-            # Should not have stats
-            self.assertIsNone(stats)
+    def test_no_label_is_the_first_sense(self):
+        assert read_label(ZUG, "I don't know") == MeaningIndex()
+        assert read_label(ZUG, "") == MeaningIndex()
 
-        import asyncio
-
-        asyncio.run(run_test())
-
-    def test_llm_timeout_falls_back_to_default(self):
-        """LLM timeout causes fallback to DEFAULT_LABEL."""
-        entries = [
-            {
-                "senses": [
-                    {"definition": "Def 1"},
-                ]
-            }
-        ]
-        mock_llm = AsyncMock()
-        mock_llm.call.side_effect = TimeoutError("LLM timeout")
-
-        async def run_test():
-            result, label, stats = await select_best_sense(
-                sentence="A sentence",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Should fallback gracefully
-            self.assertEqual(label, DEFAULT_LABEL)
-            self.assertIsNone(stats)
-
-        import asyncio
-
-        asyncio.run(run_test())
-
-    def test_llm_error_returns_consistent_fallback(self):
-        """LLM error returns consistent fallback."""
-        entries = [
-            {
-                "senses": [
-                    {"definition": "Def 1"},
-                    {"definition": "Def 2"},
-                ]
-            }
-        ]
-        mock_llm = AsyncMock()
-        mock_llm.call.side_effect = ValueError("LLM error")
-
-        async def run_test():
-            result1, label1, stats1 = await select_best_sense(
-                sentence="A sentence",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Reset mock and try again
-            mock_llm.call.side_effect = RuntimeError("Different error")
-            result2, label2, stats2 = await select_best_sense(
-                sentence="A sentence",
-                word="word",
-                entries=entries,
-                dictionary=self.dictionary,
-                llm=mock_llm,
-            )
-            # Both should use DEFAULT_LABEL on any LLM error
-            self.assertEqual(label1, DEFAULT_LABEL)
-            self.assertEqual(label2, DEFAULT_LABEL)
-            self.assertIsNone(stats1)
-            self.assertIsNone(stats2)
-
-        import asyncio
-
-        asyncio.run(run_test())
-
-
-class TestBuildSensePrompt(unittest.TestCase):
-    """Tests for _build_sense_prompt() — prompt construction."""
-
-    def test_prompt_includes_sentence(self):
-        """Prompt includes the sentence."""
-        prompt = _build_sense_prompt(
-            sentence="The quick brown fox",
-            word="fox",
-            listing="0.0 Definition",
-        )
-        self.assertIn("The quick brown fox", prompt)
-
-    def test_prompt_includes_word(self):
-        """Prompt includes the word."""
-        prompt = _build_sense_prompt(
-            sentence="The sentence",
-            word="testword",
-            listing="0.0 Definition",
-        )
-        self.assertIn("testword", prompt)
-
-    def test_prompt_includes_listing(self):
-        """Prompt includes the sense listing."""
-        listing = "0.0 Definition 1\n0.1 Definition 2"
-        prompt = _build_sense_prompt(
-            sentence="The sentence",
-            word="word",
-            listing=listing,
-        )
-        self.assertIn("Definition 1", prompt)
-        self.assertIn("Definition 2", prompt)
-
-    def test_prompt_includes_instructions(self):
-        """Prompt includes LLM instructions."""
-        prompt = _build_sense_prompt(
-            sentence="The sentence",
-            word="word",
-            listing="0.0 Definition",
-        )
-        self.assertIn("Which definition best matches", prompt)
-        self.assertIn("Reply with the number only", prompt)
-
-    def test_prompt_format_is_consistent(self):
-        """Prompt format is consistent across calls."""
-        prompt1 = _build_sense_prompt(
-            sentence="Test",
-            word="word",
-            listing="List",
-        )
-        prompt2 = _build_sense_prompt(
-            sentence="Test",
-            word="word",
-            listing="List",
-        )
-        self.assertEqual(prompt1, prompt2)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_subsense_of_a_sense_without_subsenses_is_dropped(self):
+        assert read_label(ZUG, "0.1.2") == MeaningIndex(entry=0, sense=1)
+        assert read_label(ZUG, "1.0.0") == MeaningIndex(entry=1, sense=0)

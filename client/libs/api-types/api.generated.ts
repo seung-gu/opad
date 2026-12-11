@@ -123,7 +123,7 @@ export interface paths {
         };
         /**
          * Get Article Vocabularies
-         * @description Get vocabularies for a specific article.
+         * @description Get the vocabulary cards of the words saved from a specific article, with all their occurrences.
          */
         get: operations["get_article_vocabularies_articles__article_id__vocabularies_get"];
         put?: never;
@@ -194,6 +194,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dictionary/occurrences/{occurrence_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Occurrence
+         * @description Remove one place a saved word occurred. A card left with none is deleted.
+         */
+        delete: operations["delete_occurrence_dictionary_occurrences__occurrence_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dictionary/search": {
         parameters: {
             query?: never;
@@ -231,7 +251,7 @@ export interface paths {
         };
         /**
          * Get Vocabularies List
-         * @description Get aggregated vocabulary list grouped by lemma with counts.
+         * @description Get the vocabulary cards: one per entry of a word, most occurrences first.
          */
         get: operations["get_vocabularies_list_dictionary_vocabularies_get"];
         put?: never;
@@ -242,7 +262,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/dictionary/vocabularies/{vocabulary_id}": {
+    "/dictionary/vocabularies/{card_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -253,10 +273,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete Vocabulary Word
-         * @description Delete a vocabulary word.
+         * Delete Vocabulary Card
+         * @description Delete a vocabulary card with all its occurrences.
          */
-        delete: operations["delete_vocabulary_word_dictionary_vocabularies__vocabulary_id__delete"];
+        delete: operations["delete_vocabulary_card_dictionary_vocabularies__card_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -273,7 +293,7 @@ export interface paths {
         put?: never;
         /**
          * Add Vocabulary
-         * @description Add a word to vocabulary list.
+         * @description Save a looked-up word where it occurred. Returns its card, this occurrence first.
          */
         post: operations["add_vocabulary_dictionary_vocabulary_post"];
         delete?: never;
@@ -473,24 +493,6 @@ export interface components {
             };
         };
         /**
-         * Conjugations
-         * @description Verb conjugation forms and noun declension forms.
-         */
-        Conjugations: {
-            /** Auxiliary */
-            auxiliary?: string | null;
-            /** Genitive */
-            genitive?: string | null;
-            /** Participle */
-            participle?: string | null;
-            /** Past */
-            past?: string | null;
-            /** Plural */
-            plural?: string | null;
-            /** Present */
-            present?: string | null;
-        };
-        /**
          * DailyUsage
          * @description Token usage for a single day.
          */
@@ -533,6 +535,56 @@ export interface components {
             detail: components["schemas"]["DuplicateArticle"];
         };
         /**
+         * Entry
+         * @description One entry of a word: its grammar and its senses.
+         */
+        "Entry-Input": {
+            /**
+             * Forms
+             * @default []
+             */
+            forms: components["schemas"]["Form"][];
+            /**
+             * Genders
+             * @default []
+             */
+            genders: components["schemas"]["Gender"][];
+            /** Phonetics */
+            phonetics?: string | null;
+            /** Pos */
+            pos?: string | null;
+            /**
+             * Senses
+             * @default []
+             */
+            senses: components["schemas"]["Sense-Input"][];
+        };
+        /**
+         * Entry
+         * @description One entry of a word: its grammar and its senses.
+         */
+        "Entry-Output": {
+            /**
+             * Forms
+             * @default []
+             */
+            forms: components["schemas"]["Form"][];
+            /**
+             * Genders
+             * @default []
+             */
+            genders: components["schemas"]["Gender"][];
+            /** Phonetics */
+            phonetics: string | null;
+            /** Pos */
+            pos: string | null;
+            /**
+             * Senses
+             * @default []
+             */
+            senses: components["schemas"]["Sense-Output"][];
+        };
+        /**
          * ErrorResponse
          * @description Body of an error response whose detail is a sentence.
          */
@@ -542,6 +594,26 @@ export interface components {
              * @description What failed
              */
             detail: string;
+        };
+        /**
+         * Form
+         * @description A form of the word, e.g. the plural "Bänke". name is one of its language's forms.
+         */
+        Form: {
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * Gender
+         * @description A grammatical gender of a language, with its definite article.
+         */
+        Gender: {
+            /** Article */
+            article: string;
+            /** Name */
+            name: string;
         };
         /**
          * GenerateRequest
@@ -647,6 +719,67 @@ export interface components {
             password: string;
         };
         /**
+         * MeaningIndex
+         * @description Where a meaning is in a word: its entry, sense, and subsense if it is one. "1.0.2" in the LLM's answer.
+         */
+        "MeaningIndex-Input": {
+            /**
+             * Entry
+             * @default 0
+             */
+            entry: number;
+            /**
+             * Sense
+             * @default 0
+             */
+            sense: number;
+            /** Subsense */
+            subsense?: number | null;
+        };
+        /**
+         * MeaningIndex
+         * @description Where a meaning is in a word: its entry, sense, and subsense if it is one. "1.0.2" in the LLM's answer.
+         */
+        "MeaningIndex-Output": {
+            /**
+             * Entry
+             * @default 0
+             */
+            entry: number;
+            /**
+             * Sense
+             * @default 0
+             */
+            sense: number;
+            /** Subsense */
+            subsense: number | null;
+        };
+        /**
+         * Occurrence
+         * @description A place the word occurred: the sentence of an article it was saved from.
+         */
+        Occurrence: {
+            /** Article Id */
+            article_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /** Meaning */
+            meaning: string;
+            /** Related Words */
+            related_words: string[] | null;
+            /** Sentence */
+            sentence: string;
+            /** Span Id */
+            span_id: string | null;
+        };
+        /**
          * OperationUsage
          * @description Token usage breakdown by operation type.
          */
@@ -666,6 +799,58 @@ export interface components {
              * @description Total tokens used for this operation
              */
             tokens: number;
+        };
+        /**
+         * Origin
+         * @description Where a word came from.
+         *
+         *     api: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.
+         *     llm: written by the LLM because the dictionary had nothing.
+         *     pending: to be looked up in the dictionary again later.
+         */
+        "Origin-Input": {
+            /** License */
+            license?: string | null;
+            /** License Url */
+            license_url?: string | null;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "api" | "llm";
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * Origin
+         * @description Where a word came from.
+         *
+         *     api: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.
+         *     llm: written by the LLM because the dictionary had nothing.
+         *     pending: to be looked up in the dictionary again later.
+         */
+        "Origin-Output": {
+            /** License */
+            license: string | null;
+            /** License Url */
+            license_url: string | null;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "api" | "llm";
+            /** Url */
+            url: string | null;
         };
         /**
          * PublishRejectedResponse
@@ -749,47 +934,35 @@ export interface components {
              */
             word: string;
         };
-        /**
-         * SearchResponse
-         * @description Response model for word search.
-         */
-        SearchResponse: {
-            /** @description Verb conjugations by tense */
-            conjugations?: components["schemas"]["Conjugations"] | null;
+        /** Sense */
+        "Sense-Input": {
             /** Definition */
             definition: string;
             /**
              * Examples
-             * @description Example sentences from dictionary
+             * @default []
              */
-            examples?: string[] | null;
+            examples: string[];
             /**
-             * Gender
-             * @description Grammatical gender: der/die/das, le/la, el/la
+             * Subsenses
+             * @default []
              */
-            gender?: string | null;
-            /** Lemma */
-            lemma: string;
+            subsenses: components["schemas"]["Subsense-Input"][];
+        };
+        /** Sense */
+        "Sense-Output": {
+            /** Definition */
+            definition: string;
             /**
-             * Level
-             * @description CEFR level (A1-C2)
+             * Examples
+             * @default []
              */
-            level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
+            examples: string[];
             /**
-             * Phonetics
-             * @description IPA pronunciation (e.g., /hʊnt/)
+             * Subsenses
+             * @default []
              */
-            phonetics?: string | null;
-            /**
-             * Pos
-             * @description Part of speech: noun, verb, adjective, etc.
-             */
-            pos?: string | null;
-            /**
-             * Related Words
-             * @description All words in sentence belonging to this lemma (e.g., for separable verbs)
-             */
-            related_words?: string[] | null;
+            subsenses: components["schemas"]["Subsense-Output"][];
         };
         /**
          * SourceInfo
@@ -806,6 +979,26 @@ export interface components {
             source_url?: string | null;
             /** Title */
             title: string;
+        };
+        /** Subsense */
+        "Subsense-Input": {
+            /** Definition */
+            definition: string;
+            /**
+             * Examples
+             * @default []
+             */
+            examples: string[];
+        };
+        /** Subsense */
+        "Subsense-Output": {
+            /** Definition */
+            definition: string;
+            /**
+             * Examples
+             * @default []
+             */
+            examples: string[];
         };
         /**
          * TokenUsageResponse
@@ -908,107 +1101,29 @@ export interface components {
             type: string;
         };
         /**
-         * VocabularyCountResponse
-         * @description Response model for vocabulary with count (grouped by lemma).
+         * VocabularyCardResponse
+         * @description A vocabulary card: one entry of a word, with the places it occurred, newest first.
          */
-        VocabularyCountResponse: {
-            /**
-             * Article Id
-             * @description Most recent article ID
-             */
-            article_id: string;
-            /**
-             * Article Ids
-             * @description Article IDs where this lemma appears
-             */
-            article_ids: string[];
-            /** @description Verb conjugations from most recent entry */
-            conjugations?: components["schemas"]["Conjugations"] | null;
-            /**
-             * Count
-             * @description Number of times this lemma was saved
-             */
-            count: number;
-            /**
-             * Created At
-             * Format: date-time
-             * @description Most recent entry timestamp
-             */
-            created_at: string;
-            /**
-             * Definition
-             * @description Most recent definition
-             */
-            definition: string;
-            /**
-             * Examples
-             * @description Example sentences from most recent entry
-             */
-            examples?: string[] | null;
-            /**
-             * Gender
-             * @description Grammatical gender from most recent entry
-             */
-            gender?: string | null;
-            /**
-             * Id
-             * @description Most recent vocabulary ID
-             */
+        VocabularyCardResponse: {
+            entry: components["schemas"]["Entry-Output"];
+            /** Id */
             id: string;
-            /**
-             * Language
-             * @description Language
-             */
+            /** Language */
             language: string;
-            /**
-             * Lemma
-             * @description Dictionary form (lemma)
-             */
+            /** Lemma */
             lemma: string;
             /**
              * Level
-             * @description CEFR level from most recent entry
+             * @description CEFR level when the word was first saved
              */
             level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
-            /**
-             * Phonetics
-             * @description IPA pronunciation from most recent entry
-             */
-            phonetics?: string | null;
-            /**
-             * Pos
-             * @description Part of speech from most recent entry
-             */
-            pos?: string | null;
-            /**
-             * Related Words
-             * @description Related words from most recent entry
-             */
-            related_words?: string[] | null;
-            /**
-             * Sentence
-             * @description Most recent sentence context
-             */
-            sentence: string;
-            /**
-             * Span Id
-             * @description Span ID from most recent entry
-             */
-            span_id?: string | null;
-            /**
-             * User Id
-             * @description User ID
-             */
-            user_id?: string | null;
-            /**
-             * Word
-             * @description Most recent word form
-             */
-            word: string;
+            /** Occurrences */
+            occurrences: components["schemas"]["Occurrence"][];
+            origin: components["schemas"]["Origin-Output"];
         };
         /**
          * VocabularyRequest
-         * @description Request model for adding vocabulary.
+         * @description A looked-up word to save, with where it occurred.
          */
         VocabularyRequest: {
             /**
@@ -1017,57 +1132,12 @@ export interface components {
              */
             article_id: string;
             /**
-             * Conjugations
-             * @description Verb conjugations by tense
+             * Form
+             * @description The word as written in the sentence: the one clicked
              */
-            conjugations?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Definition
-             * @description Word definition
-             */
-            definition: string;
-            /**
-             * Examples
-             * @description Example sentences from dictionary
-             */
-            examples?: string[] | null;
-            /**
-             * Gender
-             * @description Grammatical gender: der/die/das, le/la, el/la
-             */
-            gender?: string | null;
-            /**
-             * Language
-             * @description Language
-             */
-            language: string;
-            /**
-             * Lemma
-             * @description Dictionary form (lemma)
-             */
-            lemma: string;
-            /**
-             * Level
-             * @description CEFR level (A1-C2)
-             */
-            level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
-            /**
-             * Phonetics
-             * @description IPA pronunciation (e.g., /hʊnt/)
-             */
-            phonetics?: string | null;
-            /**
-             * Pos
-             * @description Part of speech: noun, verb, adjective, etc.
-             */
-            pos?: string | null;
-            /**
-             * Related Words
-             * @description All words in sentence belonging to this lemma
-             */
-            related_words?: string[] | null;
+            form: string;
+            /** @description The search response, as it came */
+            lookup: components["schemas"]["WordLookup-Input"];
             /**
              * Sentence
              * @description Sentence context
@@ -1078,100 +1148,70 @@ export interface components {
              * @description Span ID of the clicked word
              */
             span_id?: string | null;
+        };
+        /** Word */
+        "Word-Input": {
             /**
-             * Word
-             * @description Original word clicked
+             * Entries
+             * @default []
              */
-            word: string;
+            entries: components["schemas"]["Entry-Input"][];
+            /** Language */
+            language: string;
+            /** Lemma */
+            lemma: string;
+            origin: components["schemas"]["Origin-Input"];
+        };
+        /** Word */
+        "Word-Output": {
+            /**
+             * Entries
+             * @default []
+             */
+            entries: components["schemas"]["Entry-Output"][];
+            /** Language */
+            language: string;
+            /** Lemma */
+            lemma: string;
+            origin: components["schemas"]["Origin-Output"];
         };
         /**
-         * VocabularyResponse
-         * @description Response model for vocabulary.
+         * WordLookup
+         * @description A word looked up in its sentence: the whole word, the meaning it has in the sentence, and the
+         *     words of the sentence that form it (a separable verb's prefix, a reflexive pronoun).
          */
-        VocabularyResponse: {
+        "WordLookup-Input": {
             /**
-             * Article Id
-             * @description Article ID
+             * @default {
+             *       "entry": 0,
+             *       "sense": 0
+             *     }
              */
-            article_id: string;
-            /** @description Verb conjugations by tense */
-            conjugations?: components["schemas"]["Conjugations"] | null;
-            /**
-             * Created At
-             * Format: date-time
-             * @description Creation timestamp
-             */
-            created_at: string;
-            /**
-             * Definition
-             * @description Word definition
-             */
-            definition: string;
-            /**
-             * Examples
-             * @description Example sentences from dictionary
-             */
-            examples?: string[] | null;
-            /**
-             * Gender
-             * @description Grammatical gender: der/die/das, le/la, el/la
-             */
-            gender?: string | null;
-            /**
-             * Id
-             * @description Vocabulary ID
-             */
-            id: string;
-            /**
-             * Language
-             * @description Language
-             */
-            language: string;
-            /**
-             * Lemma
-             * @description Dictionary form (lemma)
-             */
-            lemma: string;
-            /**
-             * Level
-             * @description CEFR level (A1-C2)
-             */
+            index: components["schemas"]["MeaningIndex-Input"];
+            /** Level */
             level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
-            /**
-             * Phonetics
-             * @description IPA pronunciation (e.g., /hʊnt/)
-             */
-            phonetics?: string | null;
-            /**
-             * Pos
-             * @description Part of speech: noun, verb, adjective, etc.
-             */
-            pos?: string | null;
-            /**
-             * Related Words
-             * @description All words in sentence belonging to this lemma
-             */
+            /** Related Words */
             related_words?: string[] | null;
+            word: components["schemas"]["Word-Input"];
+        };
+        /**
+         * WordLookup
+         * @description A word looked up in its sentence: the whole word, the meaning it has in the sentence, and the
+         *     words of the sentence that form it (a separable verb's prefix, a reflexive pronoun).
+         */
+        "WordLookup-Output": {
             /**
-             * Sentence
-             * @description Sentence context
+             * @default {
+             *       "entry": 0,
+             *       "sense": 0
+             *     }
              */
-            sentence: string;
-            /**
-             * Span Id
-             * @description Span ID of the clicked word
-             */
-            span_id?: string | null;
-            /**
-             * User Id
-             * @description User ID for multi-user support
-             */
-            user_id?: string | null;
-            /**
-             * Word
-             * @description Original word clicked
-             */
-            word: string;
+            index: components["schemas"]["MeaningIndex-Output"];
+            /** Level */
+            level: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
+            /** Related Words */
+            related_words: string[] | null;
+            word: components["schemas"]["Word-Output"];
         };
     };
     responses: never;
@@ -1595,7 +1635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VocabularyResponse"][];
+                    "application/json": components["schemas"]["VocabularyCardResponse"][];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */
@@ -1803,6 +1843,82 @@ export interface operations {
             };
         };
     };
+    delete_occurrence_dictionary_occurrences__occurrence_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                occurrence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     search_word_dictionary_search_post: {
         parameters: {
             query?: never;
@@ -1822,7 +1938,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchResponse"];
+                    "application/json": components["schemas"]["WordLookup-Output"];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */
@@ -1900,7 +2016,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VocabularyCountResponse"][];
+                    "application/json": components["schemas"]["VocabularyCardResponse"][];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */
@@ -1932,12 +2048,12 @@ export interface operations {
             };
         };
     };
-    delete_vocabulary_word_dictionary_vocabularies__vocabulary_id__delete: {
+    delete_vocabulary_card_dictionary_vocabularies__card_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                vocabulary_id: string;
+                card_id: string;
             };
             cookie?: never;
         };
@@ -1988,6 +2104,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
             503: {
                 headers: {
@@ -2018,7 +2143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VocabularyResponse"];
+                    "application/json": components["schemas"]["VocabularyCardResponse"];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */

@@ -15,7 +15,7 @@ from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.guide import GUIDE
-from domain.model.vocabulary import Vocabulary
+from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -57,22 +57,12 @@ def _article(user_id: str | None) -> Article:
 
 @pytest.fixture
 def server():
-    repo = FakeVocabularyRepository()
-    repo.save(
-        Vocabulary(
-            id="v1",
-            article_id="a1",
-            word="Haus",
-            lemma="Haus",
-            definition="",
-            sentence="",
-            language="German",
-            created_at=NOW,
-            level="A1",
-            user_id="u1",
-        )
-    )
-    return create_server(VocabularyService(repo))
+    service = VocabularyService(FakeVocabularyRepository())
+    entry = Entry(pos="noun", senses=(Sense(definition="house"),))
+    word = Word(language="German", lemma="Haus", entries=(entry,), origin=Origin(source="api"))
+    lookup = WordLookup(word=word, level="A1")
+    service.save("u1", lookup, "a1", "Haus", "", None)
+    return create_server(service)
 
 
 def _run(server, *steps, user_id: str | None = "u1"):

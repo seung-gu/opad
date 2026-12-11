@@ -5,7 +5,6 @@ the real ones; only the vocabulary repository is a fake.
 """
 
 import asyncio
-from datetime import datetime, timezone
 
 import pytest
 from fastmcp import Client
@@ -14,36 +13,24 @@ from fastmcp.exceptions import ToolError
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.guide import GUIDE
-from domain.model.vocabulary import Vocabulary
+from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
 from services.vocabulary_service import VocabularyService
 
 
-def _saved(user_id: str, lemma: str, level: str, language: str = "German") -> Vocabulary:
-    return Vocabulary(
-        id=f"{user_id}-{lemma}",
-        article_id="a1",
-        word=lemma,
-        lemma=lemma,
-        definition="",
-        sentence="",
-        language=language,
-        created_at=datetime.now(timezone.utc),
-        level=level,
-        user_id=user_id,
-    )
+def _save(service: VocabularyService, user_id: str, lemma: str, level: str, language: str = "German") -> None:
+    entry = Entry(senses=(Sense(definition=lemma),))
+    word = Word(language=language, lemma=lemma, entries=(entry,), origin=Origin(source="api"))
+    service.save(user_id, WordLookup(word=word, level=level), "a1", lemma, "", None)
 
 
 @pytest.fixture
 def server():
-    repo = FakeVocabularyRepository()
-    for vocab in (
-        _saved("u1", "Haus", "A1"),
-        _saved("u1", "Wirtschaft", "B2"),
-        _saved("u1", "house", "A1", language="English"),
-        _saved("u2", "Arbeit", "A1"),
-    ):
-        repo.save(vocab)
-    return create_server(VocabularyService(repo))
+    service = VocabularyService(FakeVocabularyRepository())
+    _save(service, "u1", "Haus", "A1")
+    _save(service, "u1", "Wirtschaft", "B2")
+    _save(service, "u1", "house", "A1", language="English")
+    _save(service, "u2", "Arbeit", "A1")
+    return create_server(service)
 
 
 def _call(server, tool: str, arguments: dict, meta: dict | None = None):
