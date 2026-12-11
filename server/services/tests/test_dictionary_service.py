@@ -43,7 +43,7 @@ def test_llm_fallback_writes_a_word_with_one_entry():
     assert result.word.language == "German"
     assert result.entry == Entry(
         pos="noun",
-        gender=Gender(name="feminine", article="die"),
+        genders=(Gender(name="feminine", article="die"),),
         forms=(Form(name="genitive", text="Bank"), Form(name="plural", text="Banken")),
         senses=(Sense(definition="a place that keeps money"),),
     )

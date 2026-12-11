@@ -1,11 +1,12 @@
 """Tests for Language Value Object.
 
-Tests cover Language immutability, gender_articles freezing, language instance
+Tests cover Language immutability, genders and word forms, language instance
 codes, and LANGUAGES registry structure and contents.
 """
 
 import unittest
-from types import MappingProxyType
+
+from pydantic import ValidationError
 
 from domain.model.language import (
     ENGLISH,
@@ -15,55 +16,50 @@ from domain.model.language import (
     KOREAN,
     LANGUAGES,
     SPANISH,
-    Language,
+    Gender,
 )
 
 
 class TestLanguageImmutability(unittest.TestCase):
     """Test Language Value Object immutability."""
 
-    def test_language_is_frozen_dataclass(self):
+    def test_language_is_frozen(self):
         """Test that Language instances are frozen (immutable)."""
-        with self.assertRaises((TypeError, AttributeError)):
+        with self.assertRaises(ValidationError):
             GERMAN.name = "Deutsch"
 
     def test_language_code_immutable(self):
         """Test that language code cannot be modified."""
-        with self.assertRaises((TypeError, AttributeError)):
+        with self.assertRaises(ValidationError):
             ENGLISH.code = "en-US"
 
     def test_language_reflexive_prefixes_immutable(self):
         """Test that reflexive_prefixes tuple cannot be modified."""
-        with self.assertRaises((TypeError, AttributeError)):
+        with self.assertRaises(ValidationError):
             FRENCH.reflexive_prefixes = ("se ", "s'", "m'")
 
-    def test_gender_articles_is_mapping_proxy_type(self):
-        """Test that gender_articles is a MappingProxyType (immutable)."""
-        self.assertIsInstance(GERMAN.gender_articles, MappingProxyType)
+    def test_genders_cannot_be_replaced(self):
+        """Test that genders cannot be reassigned."""
+        with self.assertRaises(ValidationError):
+            GERMAN.genders = ()
 
-    def test_gender_articles_mutation_raises_type_error(self):
-        """Test attempting to mutate gender_articles raises TypeError."""
-        with self.assertRaises(TypeError):
-            GERMAN.gender_articles["test"] = "test_value"
 
-    def test_gender_articles_cannot_be_deleted(self):
-        """Test attempting to delete from gender_articles raises error."""
-        # MappingProxyType doesn't have a __delitem__ method
-        with self.assertRaises(TypeError):
-            del GERMAN.gender_articles["masculine"]
+class TestGender(unittest.TestCase):
+    """Test Language.gender: finding a gender by its name or its article."""
 
-    def test_gender_articles_dict_converted_to_proxy_at_init(self):
-        """Test that dict passed to Language is converted to MappingProxyType."""
-        lang = Language(name="TestLang", code="tl", gender_articles={"test": "value"})
-        self.assertIsInstance(lang.gender_articles, MappingProxyType)
-        self.assertEqual(lang.gender_articles["test"], "value")
+    def test_by_name_or_article(self):
+        """Test that a gender is found by its name and by its definite article."""
+        masculine = Gender(name="masculine", article="der")
+        self.assertEqual(GERMAN.gender("masculine"), masculine)
+        self.assertEqual(GERMAN.gender("der"), masculine)
+        self.assertEqual(FRENCH.gender("la"), Gender(name="feminine", article="la"))
 
-    def test_gender_articles_proxy_already_passed_unchanged(self):
-        """Test that MappingProxyType passed to Language stays as MappingProxyType."""
-        proxy = MappingProxyType({"test": "value"})
-        lang = Language(name="TestLang", code="tl", gender_articles=proxy)
-        self.assertIsInstance(lang.gender_articles, MappingProxyType)
-        self.assertEqual(lang.gender_articles["test"], "value")
+    def test_a_gender_the_language_does_not_have(self):
+        """Test that None, an unknown text, or a gender the language lacks gives None."""
+        self.assertIsNone(GERMAN.gender(None))
+        self.assertIsNone(GERMAN.gender("männlich"))
+        self.assertIsNone(FRENCH.gender("neuter"))
+        self.assertIsNone(ENGLISH.gender("masculine"))
 
 
 class TestLanguageInstances(unittest.TestCase):
@@ -93,56 +89,53 @@ class TestLanguageInstances(unittest.TestCase):
         """Test Korean language code is 'ko'."""
         self.assertEqual(KOREAN.code, "ko")
 
-    def test_german_has_gender_articles(self):
-        """Test German has gender articles configured."""
-        self.assertGreater(len(GERMAN.gender_articles), 0)
-        self.assertEqual(GERMAN.gender_articles["masculine"], "der")
-        self.assertEqual(GERMAN.gender_articles["feminine"], "die")
-        self.assertEqual(GERMAN.gender_articles["neuter"], "das")
+    def test_german_genders_and_forms(self):
+        """Test German has three genders and both verb and noun forms."""
+        self.assertEqual([g.article for g in GERMAN.genders], ["der", "die", "das"])
+        self.assertEqual(GERMAN.forms, ("present", "past", "participle", "auxiliary", "genitive", "plural"))
 
     def test_german_has_reflexive_prefixes(self):
         """Test German has reflexive prefix patterns."""
         self.assertGreater(len(GERMAN.reflexive_prefixes), 0)
         self.assertIn("sich ", GERMAN.reflexive_prefixes)
 
-    def test_french_has_gender_articles(self):
-        """Test French has gender articles configured."""
-        self.assertGreater(len(FRENCH.gender_articles), 0)
-        self.assertEqual(FRENCH.gender_articles["masculine"], "le")
-        self.assertEqual(FRENCH.gender_articles["feminine"], "la")
+    def test_french_genders_and_forms(self):
+        """Test French has two genders and a feminine form, but no genitive."""
+        self.assertEqual([g.article for g in FRENCH.genders], ["le", "la"])
+        self.assertIn("feminine", FRENCH.forms)
+        self.assertNotIn("genitive", FRENCH.forms)
 
     def test_french_has_reflexive_prefixes(self):
         """Test French has reflexive prefix patterns."""
         self.assertGreater(len(FRENCH.reflexive_prefixes), 0)
         self.assertIn("se ", FRENCH.reflexive_prefixes)
 
-    def test_spanish_has_gender_articles(self):
-        """Test Spanish has gender articles configured."""
-        self.assertGreater(len(SPANISH.gender_articles), 0)
-        self.assertEqual(SPANISH.gender_articles["masculine"], "el")
-        self.assertEqual(SPANISH.gender_articles["feminine"], "la")
+    def test_spanish_genders(self):
+        """Test Spanish has two genders."""
+        self.assertEqual([g.article for g in SPANISH.genders], ["el", "la"])
+
+    def test_italian_genders(self):
+        """Test Italian has two genders."""
+        self.assertEqual([g.article for g in ITALIAN.genders], ["il", "la"])
 
     def test_spanish_has_reflexive_suffixes(self):
         """Test Spanish has reflexive suffix patterns."""
         self.assertGreater(len(SPANISH.reflexive_suffixes), 0)
         self.assertIn("arse", SPANISH.reflexive_suffixes)
 
-    def test_english_no_gender_articles(self):
-        """Test English has no gender articles."""
-        self.assertEqual(len(ENGLISH.gender_articles), 0)
+    def test_english_no_genders(self):
+        """Test English has no genders."""
+        self.assertEqual(ENGLISH.genders, ())
 
     def test_english_no_reflexive_patterns(self):
         """Test English has no reflexive prefix or suffix patterns."""
         self.assertEqual(len(ENGLISH.reflexive_prefixes), 0)
         self.assertEqual(len(ENGLISH.reflexive_suffixes), 0)
 
-    def test_italian_no_gender_articles(self):
-        """Test Italian has no gender articles configured."""
-        self.assertEqual(len(ITALIAN.gender_articles), 0)
-
-    def test_korean_no_gender_articles(self):
-        """Test Korean has no gender articles."""
-        self.assertEqual(len(KOREAN.gender_articles), 0)
+    def test_korean_no_genders(self):
+        """Test Korean has no genders configured."""
+        self.assertEqual(KOREAN.genders, ())
+        self.assertEqual(KOREAN.forms, ())
 
 
 class TestLanguagesRegistry(unittest.TestCase):

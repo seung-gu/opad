@@ -99,6 +99,7 @@ SPANISH = Language(
 ITALIAN = Language(
     name="Italian",
     code="it",
+    genders=(Gender(name="masculine", article="il"), Gender(name="feminine", article="la")),
     forms=("present", "past", "participle", "plural", "feminine"),
     reflexive_prefixes=(),
     reflexive_suffixes=(),

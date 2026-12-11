@@ -251,10 +251,12 @@ async def _fallback_full_llm(
 def _llm_word(result: dict, word: str, language: str) -> Word:
     """The word the LLM wrote: one entry with the one meaning it has in the sentence."""
     lang = get_language(language)
-    gender = None
+    genders = ()
     forms = []
     if lang:
         gender = lang.gender(result.get("gender"))
+        if gender:
+            genders = (gender,)
         conjugations = result.get("conjugations")
         if isinstance(conjugations, dict):
             for name in lang.forms:
@@ -263,7 +265,7 @@ def _llm_word(result: dict, word: str, language: str) -> Word:
 
     entry = Entry(
         pos=result.get("pos"),
-        gender=gender,
+        genders=genders,
         forms=tuple(forms),
         senses=(Sense(definition=result.get("definition") or DEFAULT_DEFINITION),),
     )

@@ -19,13 +19,13 @@ BANK = Word(
     entries=(
         Entry(
             pos="noun",
-            gender=GERMAN.gender("die"),
+            genders=(GERMAN.gender("die"),),
             forms=(Form(name="plural", text="Bänke"),),
             senses=(Sense(definition="bench"),),
         ),
         Entry(
             pos="noun",
-            gender=GERMAN.gender("die"),
+            genders=(GERMAN.gender("die"),),
             forms=(Form(name="plural", text="Banken"),),
             senses=(Sense(definition="financial institution"),),
         ),
@@ -38,8 +38,8 @@ SEE = Word(
     language="German",
     lemma="See",
     entries=(
-        Entry(pos="noun", gender=GERMAN.gender("der"), senses=(Sense(definition="lake"),)),
-        Entry(pos="noun", gender=GERMAN.gender("die"), senses=(Sense(definition="sea"),)),
+        Entry(pos="noun", genders=(GERMAN.gender("der"),), senses=(Sense(definition="lake"),)),
+        Entry(pos="noun", genders=(GERMAN.gender("die"),), senses=(Sense(definition="sea"),)),
     ),
     origin=ORIGIN,
 )
@@ -51,7 +51,7 @@ ZUG = Word(
     entries=(
         Entry(
             pos="noun",
-            gender=GERMAN.gender("der"),
+            genders=(GERMAN.gender("der"),),
             senses=(
                 Sense(definition="something pulled along", subsenses=(Subsense(definition="train"),)),
                 Sense(definition="procession"),
@@ -113,7 +113,7 @@ class TestSave:
         sea = _save(service, SEE, entry=1)
 
         assert lake.id != sea.id
-        assert (lake.entry.gender.article, sea.entry.gender.article) == ("der", "die")
+        assert (lake.entry.genders, sea.entry.genders) == ((GERMAN.gender("der"),), (GERMAN.gender("die"),))
 
     def test_zug_a_subsense_and_a_sense_of_one_entry_are_one_card(self, service, repo):
         first = _save(service, ZUG, article_id="a1", sense=0, subsense=0)

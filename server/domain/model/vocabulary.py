@@ -46,7 +46,7 @@ class Entry(ValueObject):
     """One entry of a word: its grammar and its senses."""
 
     pos: str | None = None
-    gender: Gender | None = None
+    genders: tuple[Gender, ...] = ()  # a noun can take more than one: der/die/das Joghurt
     phonetics: str | None = None
     forms: tuple[Form, ...] = ()
     senses: tuple[Sense, ...] = ()
