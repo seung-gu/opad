@@ -1,28 +1,36 @@
 """Language Value Object.
 
 Encapsulates language-specific metadata used across the domain:
-language codes, gender articles, and reflexive pronoun patterns.
+language codes, grammatical genders, word forms, and reflexive pronoun patterns.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from domain.model.base import ValueObject
 
 
-@dataclass(frozen=True)
-class Language:
+class Gender(ValueObject):
+    """A grammatical gender of a language, with its definite article."""
+
+    name: str  # e.g. "masculine"
+    article: str  # e.g. "der"
+
+
+class Language(ValueObject):
     """Immutable value object representing a supported language."""
 
     name: str
     code: str
-    gender_articles: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    genders: tuple[Gender, ...] = ()
+    # The forms of a word the dictionary shows, in the order shown: verb tenses, plural, and so on
+    forms: tuple[str, ...] = ()
     reflexive_prefixes: tuple[str, ...] = ()
     reflexive_suffixes: tuple[str, ...] = ()
 
-    def __post_init__(self) -> None:
-        # Freeze mutable dict passed at construction time
-        if isinstance(self.gender_articles, dict):
-            object.__setattr__(self, "gender_articles", MappingProxyType(self.gender_articles))
+    def gender(self, name_or_article: str | None) -> Gender | None:
+        """The gender with this name ("masculine") or definite article ("der")."""
+        for gender in self.genders:
+            if name_or_article in (gender.name, gender.article):
+                return gender
+        return None
 
     def strip_reflexive(self, word: str) -> str:
         """Strip reflexive pronouns from a verb lemma for API lookup.
@@ -52,14 +60,12 @@ class Language:
 GERMAN = Language(
     name="German",
     code="de",
-    gender_articles={
-        "masculine": "der",
-        "männlich": "der",
-        "feminine": "die",
-        "weiblich": "die",
-        "neuter": "das",
-        "sächlich": "das",
-    },
+    genders=(
+        Gender(name="masculine", article="der"),
+        Gender(name="feminine", article="die"),
+        Gender(name="neuter", article="das"),
+    ),
+    forms=("present", "past", "participle", "auxiliary", "genitive", "plural"),
     reflexive_prefixes=("sich ", "mich ", "dich ", "uns ", "euch "),
     reflexive_suffixes=(),
 )
@@ -67,7 +73,7 @@ GERMAN = Language(
 ENGLISH = Language(
     name="English",
     code="en",
-    gender_articles={},
+    forms=("present", "past", "participle", "plural"),
     reflexive_prefixes=(),
     reflexive_suffixes=(),
 )
@@ -75,12 +81,8 @@ ENGLISH = Language(
 FRENCH = Language(
     name="French",
     code="fr",
-    gender_articles={
-        "masculine": "le",
-        "masculin": "le",
-        "feminine": "la",
-        "féminin": "la",
-    },
+    genders=(Gender(name="masculine", article="le"), Gender(name="feminine", article="la")),
+    forms=("present", "past", "participle", "plural", "feminine"),
     reflexive_prefixes=("se ", "s'"),
     reflexive_suffixes=(),
 )
@@ -88,12 +90,8 @@ FRENCH = Language(
 SPANISH = Language(
     name="Spanish",
     code="es",
-    gender_articles={
-        "masculine": "el",
-        "masculino": "el",
-        "feminine": "la",
-        "femenino": "la",
-    },
+    genders=(Gender(name="masculine", article="el"), Gender(name="feminine", article="la")),
+    forms=("present", "past", "participle", "plural", "feminine"),
     reflexive_prefixes=(),
     reflexive_suffixes=("arse", "erse", "irse"),
 )
@@ -101,7 +99,7 @@ SPANISH = Language(
 ITALIAN = Language(
     name="Italian",
     code="it",
-    gender_articles={},
+    forms=("present", "past", "participle", "plural", "feminine"),
     reflexive_prefixes=(),
     reflexive_suffixes=(),
 )
@@ -109,7 +107,6 @@ ITALIAN = Language(
 KOREAN = Language(
     name="Korean",
     code="ko",
-    gender_articles={},
     reflexive_prefixes=(),
     reflexive_suffixes=(),
 )

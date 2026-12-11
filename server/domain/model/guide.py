@@ -12,19 +12,16 @@ from collections.abc import Callable
 from string import Formatter
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
-
 from domain.model.article import Article
+from domain.model.base import ValueObject
 from domain.model.cefr import Level
 
 Stage = Literal["find", "rewrite", "review", "publish"]
 Severity = Literal["issue", "warning"]
 
 
-class CheckResult(BaseModel):
+class CheckResult(ValueObject):
     """What a check found. issues send the text back to its writer; warnings are only reported."""
-
-    model_config = ConfigDict(frozen=True)
 
     issues: list[str] = []
     warnings: list[str] = []
@@ -34,7 +31,7 @@ class CheckResult(BaseModel):
         return not self.issues
 
 
-class Rule(BaseModel):
+class Rule(ValueObject):
     """One rule.
 
     guide is a template over {language}, {level}, {level_note} and {length}; a rule whose template
@@ -42,8 +39,6 @@ class Rule(BaseModel):
     the article as it was before (its content is the previous text) and value, and returns what is
     wrong, or None.
     """
-
-    model_config = ConfigDict(frozen=True)
 
     name: str
     stages: frozenset[Stage]
@@ -53,9 +48,7 @@ class Rule(BaseModel):
     value: float | None = None
 
 
-class Guide(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class Guide(ValueObject):
     rules: tuple[Rule, ...]
 
     def text(self, stage: Stage, language: str, level: Level | None = None, length: str | None = None) -> str:

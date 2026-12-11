@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from domain.model.base import Entity, ValueObject
 
-@dataclass(frozen=True)
-class LLMCallResult:
+
+class LLMCallResult(ValueObject):
     """Result from a single LLM API call (Value Object).
 
     Attributes:
@@ -25,18 +24,16 @@ class LLMCallResult:
     completion_tokens: int
     total_tokens: int
     estimated_cost: float
-    provider: str | None = field(default=None)
+    provider: str | None = None
 
 
-@dataclass
-class TokenUsage:
+class TokenUsage(Entity):
     """A single token usage record (Entity).
 
     Tracks who used how many tokens for which operation.
     Created by service layer, persisted by adapter.
     """
 
-    id: str
     user_id: str
     operation: str
     model: str
@@ -59,7 +56,6 @@ class TokenUsage:
     ) -> TokenUsage:
         """Create a TokenUsage record from an LLM call result."""
         return cls(
-            id=str(uuid.uuid4()),
             user_id=user_id,
             operation=operation,
             model=stats.model,
