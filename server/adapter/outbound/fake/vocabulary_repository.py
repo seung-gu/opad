@@ -1,96 +1,66 @@
 """In-memory implementation of VocabularyRepository for testing."""
 
 from domain.model.cefr import Level
-from domain.model.vocabulary import Vocabulary, VocabularyCount
+from domain.model.vocabulary import VocabularyCard
 
 
 class FakeVocabularyRepository:
     def __init__(self):
-        self.store: dict[str, Vocabulary] = {}
+        self.store: dict[str, VocabularyCard] = {}
 
-    # ── CRUD ──────────────────────────────────────────────────
+    # ── cards ─────────────────────────────────────────────────
 
-    def find_duplicate(self, vocab: Vocabulary) -> Vocabulary | None:
-        """Find an existing entry with the same business identity."""
-        for existing in self.store.values():
-            if existing.identity == vocab.identity:
-                return existing
+    def save(self, card: VocabularyCard) -> bool:
+        # Stores a copy, as a database would: changing the card later does not change what is stored
+        self.store[card.id] = card.model_copy(deep=True)
+        return True
+
+    def get(self, card_id: str) -> VocabularyCard | None:
+        card = self.store.get(card_id)
+        return card.model_copy(deep=True) if card else None
+
+    def get_by_occurrence(self, occurrence_id: str) -> VocabularyCard | None:
+        for card in self.store.values():
+            for occurrence in card.occurrences:
+                if occurrence.id == occurrence_id:
+                    return card.model_copy(deep=True)
         return None
 
-    def save(self, vocab: Vocabulary) -> str | None:
-        """Save a vocabulary entry, skipping duplicates based on identity."""
-        existing = self.find_duplicate(vocab)
-        if existing:
-            return existing.id
-        self.store[vocab.id] = vocab
-        return vocab.id
+    def find_by_lemma(self, user_id: str, language: str, lemma: str) -> list[VocabularyCard]:
+        cards = []
+        for card in self.store.values():
+            if card.user_id == user_id and card.language == language and card.lemma == lemma:
+                cards.append(card.model_copy(deep=True))
+        return cards
 
-    def get_by_id(self, vocabulary_id: str) -> Vocabulary | None:
-        return self.store.get(vocabulary_id)
+    def delete(self, card_id: str) -> bool:
+        return self.store.pop(card_id, None) is not None
 
-    def find(
+    # ── queries ───────────────────────────────────────────────
+
+    def find_cards(
         self,
-        article_id: str | None = None,
-        user_id: str | None = None,
-        lemma: str | None = None,
-    ) -> list[Vocabulary]:
-        results = list(self.store.values())
-        if article_id:
-            results = [v for v in results if v.article_id == article_id]
-        if user_id:
-            results = [v for v in results if v.user_id == user_id]
-        if lemma:
-            results = [v for v in results if v.lemma.lower() == lemma.lower()]
-        return sorted(results, key=lambda v: v.created_at, reverse=True)
-
-    def update_span_id(self, vocabulary_id: str, span_id: str) -> None:
-        if vocabulary_id in self.store:
-            vocab = self.store[vocabulary_id]
-            # dataclass — direct attribute assignment
-            vocab.span_id = span_id
-
-    def delete(self, vocabulary_id: str) -> bool:
-        if vocabulary_id in self.store:
-            del self.store[vocabulary_id]
-            return True
-        return False
-
-    # ── aggregate queries ─────────────────────────────────────
-
-    def count_by_lemma(
-        self,
+        user_id: str,
         language: str | None = None,
-        user_id: str | None = None,
+        article_id: str | None = None,
         skip: int = 0,
         limit: int = 100,
-    ) -> list[VocabularyCount]:
-        filtered = list(self.store.values())
-        if language:
-            filtered = [v for v in filtered if v.language == language]
-        if user_id:
-            filtered = [v for v in filtered if v.user_id == user_id]
+    ) -> list[VocabularyCard]:
+        cards = []
+        for card in self.store.values():
+            if card.user_id != user_id:
+                continue
+            if language and card.language != language:
+                continue
+            if article_id and article_id not in [o.article_id for o in card.occurrences]:
+                continue
+            card = card.model_copy(deep=True)
+            card.occurrences.sort(key=lambda o: o.created_at, reverse=True)
+            cards.append(card)
 
-        # Group by (language, lemma)
-        groups: dict[tuple[str, str], list[Vocabulary]] = {}
-        for v in filtered:
-            key = (v.language, v.lemma)
-            groups.setdefault(key, []).append(v)
-
-        result = []
-        for (lang, lemma), vocabs in groups.items():
-            newest = max(vocabs, key=lambda v: v.created_at)
-            article_ids = list({v.article_id for v in vocabs})
-            result.append(
-                VocabularyCount(
-                    vocabulary=newest,
-                    count=len(vocabs),
-                    article_ids=article_ids,
-                )
-            )
-
-        # Sort by count desc, then lemma asc
-        result.sort(key=lambda vc: (-vc.count, vc.vocabulary.lemma))
-        return result[skip : skip + limit]
+        cards.sort(key=lambda c: (-c.count, c.lemma))
+        end = skip + limit if limit > 0 else None
+        return cards[skip:end]
 
     def find_lemmas(
         self,
@@ -99,25 +69,16 @@ class FakeVocabularyRepository:
         levels: list[Level] | None = None,
         limit: int = 50,
     ) -> list[str]:
-        filtered = [v for v in self.store.values() if v.user_id == user_id and v.language == language]
-        if levels:
-            filtered = [v for v in filtered if v.level in levels]
+        counts: dict[str, int] = {}
+        latest: dict = {}
+        for card in self.store.values():
+            if card.user_id != user_id or card.language != language or not card.occurrences:
+                continue
+            if levels and card.level not in levels:
+                continue
+            newest = max(o.created_at for o in card.occurrences)
+            counts[card.lemma] = counts.get(card.lemma, 0) + card.count
+            latest[card.lemma] = max(latest.get(card.lemma, newest), newest)
 
-        # Group by lemma: count + max created_at
-        lemma_stats: dict[str, dict] = {}
-        for v in filtered:
-            if v.lemma in lemma_stats:
-                lemma_stats[v.lemma]["count"] += 1
-                lemma_stats[v.lemma]["max_created_at"] = max(
-                    lemma_stats[v.lemma]["max_created_at"],
-                    v.created_at,
-                )
-            else:
-                lemma_stats[v.lemma] = {"count": 1, "max_created_at": v.created_at}
-
-        # Sort by count desc, then recency desc
-        sorted_lemmas = sorted(
-            lemma_stats.items(),
-            key=lambda item: (-item[1]["count"], -item[1]["max_created_at"].timestamp()),
-        )
-        return [lemma for lemma, _ in sorted_lemmas[:limit]]
+        ordered = sorted(counts, key=lambda lemma: (counts[lemma], latest[lemma]), reverse=True)
+        return ordered[:limit]

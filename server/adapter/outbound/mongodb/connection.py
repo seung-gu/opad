@@ -16,7 +16,8 @@ pymongo_logger.setLevel(logging.WARNING)
 MONGO_URL = os.getenv("MONGO_URL")
 DATABASE_NAME = os.getenv("MONGODB_DATABASE", "opad")
 COLLECTION_NAME = "articles"
-VOCABULARY_COLLECTION_NAME = "vocabularies"
+VOCABULARY_CARDS_COLLECTION_NAME = "vocabulary_cards"
+OCCURRENCES_COLLECTION_NAME = "vocabulary_occurrences"
 USERS_COLLECTION_NAME = "users"
 TOKEN_USAGE_COLLECTION_NAME = "token_usage"
 

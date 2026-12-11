@@ -15,8 +15,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from adapter.inbound.api.dependencies import get_dictionary_service
 from adapter.inbound.api.error import auth_errors, llm_error, llm_errors, server_errors, unavailable_errors
 from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.models.vocabulary import SearchRequest, SearchResponse
+from adapter.inbound.api.models.vocabulary import SearchRequest
 from adapter.inbound.api.security import get_current_user_required
+from domain.model.vocabulary import WordLookup
 from port.inbound.dictionary import DictionaryServicePort
 from port.outbound.llm import LLMError
 
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 
 @router.post(
     "/search",
-    response_model=SearchResponse,
+    response_model=WordLookup,
     responses={**auth_errors(), **unavailable_errors(), **llm_errors(), **server_errors()},
 )
 async def search_word(
@@ -46,24 +47,12 @@ async def search_word(
     Requires authentication to prevent API abuse.
     """
     try:
-        result = await dictionary.lookup(
+        return await dictionary.lookup(
             word=request.word,
             sentence=request.sentence,
             language=request.language,
             user_id=current_user.id,
             article_id=request.article_id,
-        )
-
-        return SearchResponse(
-            lemma=result.lemma,
-            definition=result.definition,
-            related_words=result.related_words,
-            pos=result.grammar.pos,
-            gender=result.grammar.gender,
-            phonetics=result.grammar.phonetics,
-            conjugations=result.grammar.conjugations,
-            level=result.level,
-            examples=result.grammar.examples,
         )
 
     except HTTPException:

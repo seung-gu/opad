@@ -32,6 +32,14 @@
   파일: test_token_usage.py
   역할: 토큰 사용량 추적 테스트. call_llm_with_tracking() 유틸이 prompt/completion 토큰을 제대로 기록하는지 확인하는 간단한 스크립트
   ────────────────────────────────────────
+  파일: migrate_vocabulary_collections.py
+  역할: 단어장 옮겨 적기 (이슈 #270). 문서 하나에 다 담던 vocabularies를 카드(vocabulary_cards)와 나온 곳(vocabulary_occurrences)으로 나눔.
+    옛 vocabularies는 읽기만 하고 그대로 둠. 저장된 정의가 든 entry를 사전에서 다시 찾아 그 카드에 넣고, 못 찾으면 옛 정의로 만든 카드에 pending 표시.
+    사전이 404가 아닌 이유(시간당 1,000회 한도의 429 등)로 답하지 못하면 아무것도 쓰지 않고 멈춤. 옛 팝업이 첫 "에서 잘라 저장한 정의도 맞춤.
+    새 API를 배포한 뒤에 돌림. 다시 돌려도 결과가 같음.
+    Usage: PYTHONPATH=server uv run python scripts/migrate_vocabulary_collections.py --dry-run
+           PYTHONPATH=server uv run python scripts/migrate_vocabulary_collections.py
+  ────────────────────────────────────────
   요약하면 dictionary 서비스의 각 단계를 독립적으로 검증하는 구조:
   - test_reduced_prompt → 1단계 (lemma 추출)
   - benchmark_entry_selection → 2단계 (entry+sense+subsense 선택, X.Y.Z 포맷)

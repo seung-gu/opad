@@ -18,8 +18,9 @@ from adapter.inbound.api.security import get_current_user_required
 from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
 from adapter.outbound.fake.llm import FakeLLMAdapter
 from adapter.outbound.fake.nlp import FakeNLPAdapter
+from domain.model.language import GERMAN
 from domain.model.token_usage import LLMCallResult
-from domain.model.vocabulary import GrammaticalInfo, LookupResult
+from domain.model.vocabulary import Entry, Form, MeaningIndex, Origin, Sense, Subsense, Word, WordLookup
 from services.dictionary_service import DictionaryService
 
 
@@ -35,31 +36,11 @@ def mock_token_stats() -> LLMCallResult:
     )
 
 
-def _make_result(
-    lemma="test",
-    definition="a procedure",
-    related_words=None,
-    pos=None,
-    gender=None,
-    phonetics=None,
-    conjugations=None,
-    level=None,
-    examples=None,
-) -> LookupResult:
-    """Create a LookupResult matching DictionaryService.lookup() output."""
-    return LookupResult(
-        lemma=lemma,
-        definition=definition,
-        related_words=related_words,
-        level=level,
-        grammar=GrammaticalInfo(
-            pos=pos,
-            gender=gender,
-            phonetics=phonetics,
-            conjugations=conjugations,
-            examples=examples,
-        ),
-    )
+def _make_result(lemma="test", definition="a procedure", language="English", **kwargs) -> WordLookup:
+    """A WordLookup of a word with one entry and one sense, as DictionaryService.lookup() returns it."""
+    entry = Entry(pos=kwargs.pop("pos", None), senses=(Sense(definition=definition),))
+    word = Word(language=language, lemma=lemma, entries=(entry,), origin=Origin(source="llm"))
+    return WordLookup(word=word, **kwargs)
 
 
 class TestSearchWordRoute(unittest.TestCase):
@@ -91,18 +72,13 @@ class TestSearchWordRoute(unittest.TestCase):
         )
 
     @patch.object(DictionaryService, "lookup")
-    def test_search_word_success_with_valid_json(self, mock_lookup):
-        """Test successful word search with valid JSON response from LLM."""
+    def test_search_word_responds_with_the_lookup(self, mock_lookup):
+        """The response is the lookup as it is: the whole word, the index and the words around it."""
         self._setup_overrides()
 
-        result = _make_result(
-            lemma="test",
-            definition="a procedure",
-            related_words=["test", "testing"],
-            pos="noun",
-            level="B1",
+        mock_lookup.return_value = _make_result(
+            lemma="test", definition="a procedure", related_words=["test", "testing"], pos="noun", level="B1"
         )
-        mock_lookup.return_value = result
 
         response = self.client.post(
             "/dictionary/search",
@@ -111,24 +87,22 @@ class TestSearchWordRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["lemma"], "test")
-        self.assertEqual(data["definition"], "a procedure")
+        self.assertEqual(data["word"]["lemma"], "test")
+        self.assertEqual(data["word"]["language"], "English")
+        self.assertEqual(data["word"]["origin"]["source"], "llm")
+        self.assertEqual(data["word"]["entries"][0]["pos"], "noun")
+        self.assertEqual(data["word"]["entries"][0]["senses"][0]["definition"], "a procedure")
+        self.assertEqual(data["index"], {"entry": 0, "sense": 0, "subsense": None})
         self.assertEqual(data["related_words"], ["test", "testing"])
-        self.assertEqual(data["pos"], "noun")
-        self.assertIsNone(data["gender"])
-        self.assertIsNone(data["conjugations"])
         self.assertEqual(data["level"], "B1")
+        self.assertEqual(WordLookup.model_validate(data), mock_lookup.return_value)
 
     @patch.object(DictionaryService, "lookup")
-    def test_search_word_success_without_related_words(self, mock_lookup):
-        """Test successful word search when LLM doesn't return related_words."""
+    def test_search_word_without_related_words_or_level(self, mock_lookup):
+        """Test a lookup the LLM gave no related words or level for."""
         self._setup_overrides()
 
-        result = _make_result(
-            lemma="run",
-            definition="to move quickly",
-        )
-        mock_lookup.return_value = result
+        mock_lookup.return_value = _make_result(lemma="run", definition="to move quickly")
 
         response = self.client.post(
             "/dictionary/search", json={"word": "running", "sentence": "I am running fast.", "language": "English"}
@@ -136,53 +110,9 @@ class TestSearchWordRoute(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["lemma"], "run")
-        self.assertEqual(data["definition"], "to move quickly")
         self.assertIsNone(data["related_words"])
-        self.assertIsNone(data["pos"])
-        self.assertIsNone(data["gender"])
-        self.assertIsNone(data["conjugations"])
         self.assertIsNone(data["level"])
-
-    @patch.object(DictionaryService, "lookup")
-    def test_search_word_fallback_on_json_parse_failure(self, mock_lookup):
-        """Test fallback behavior when JSON parsing fails."""
-        self._setup_overrides()
-
-        result = _make_result(
-            lemma="test",
-            definition="This is a simple definition without JSON",
-        )
-        mock_lookup.return_value = result
-
-        response = self.client.post(
-            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
-        )
-
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["lemma"], "test")
-        self.assertEqual(data["definition"], "This is a simple definition without JSON")
-
-    @patch.object(DictionaryService, "lookup")
-    def test_search_word_truncates_long_non_json_response(self, mock_lookup):
-        """Test that long non-JSON responses are truncated."""
-        self._setup_overrides()
-
-        result = _make_result(
-            lemma="test",
-            definition="Definition not found",
-        )
-        mock_lookup.return_value = result
-
-        response = self.client.post(
-            "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}
-        )
-
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["lemma"], "test")
-        self.assertEqual(data["definition"], "Definition not found")
+        self.assertIsNone(data["word"]["entries"][0]["pos"])
 
     def test_search_word_requires_authentication(self):
         """Test that search_word requires authentication."""
@@ -280,59 +210,39 @@ class TestSearchWordRoute(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
 
     @patch.object(DictionaryService, "lookup")
-    def test_search_word_with_verb_conjugations(self, mock_lookup):
-        """Test word search for verb with conjugations."""
+    def test_search_word_with_grammar_and_a_subsense(self, mock_lookup):
+        """Gender, forms, origin and a subsense index come back as they are."""
         self._setup_overrides()
 
-        result = _make_result(
-            lemma="gehen",
-            definition="to go, to walk",
-            related_words=["gehen"],
-            pos="verb",
-            conjugations={"present": "gehe, gehst, geht", "past": "ging", "participle": "gegangen"},
-            level="A1",
-        )
-        mock_lookup.return_value = result
-
-        response = self.client.post(
-            "/dictionary/search", json={"word": "gehen", "sentence": "Ich gehe nach Hause.", "language": "German"}
-        )
-
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["lemma"], "gehen")
-        self.assertEqual(data["pos"], "verb")
-        self.assertIsNotNone(data["conjugations"])
-        self.assertEqual(data["conjugations"]["past"], "ging")
-        self.assertEqual(data["conjugations"]["participle"], "gegangen")
-        self.assertEqual(data["level"], "A1")
-
-    @patch.object(DictionaryService, "lookup")
-    def test_search_word_with_german_noun_gender(self, mock_lookup):
-        """Test word search for German noun with gender."""
-        self._setup_overrides()
-
-        result = _make_result(
-            lemma="Hund",
-            definition="dog",
-            related_words=["Hund"],
+        entry = Entry(
             pos="noun",
-            gender="der",
-            level="A1",
+            genders=(GERMAN.gender("der"),),
+            forms=(Form(name="genitive", text="Zuges"), Form(name="plural", text="Züge")),
+            senses=(Sense(definition="procession", subsenses=(Subsense(definition="train"),)),),
         )
-        mock_lookup.return_value = result
+        word = Word(
+            language="German",
+            lemma="Zug",
+            entries=(entry,),
+            origin=Origin(source="api", url="https://en.wiktionary.org/wiki/Zug", license="CC BY-SA 4.0"),
+        )
+        mock_lookup.return_value = WordLookup(word=word, index=MeaningIndex(subsense=0), level="A1")
 
         response = self.client.post(
-            "/dictionary/search", json={"word": "Hund", "sentence": "Der Hund ist groß.", "language": "German"}
+            "/dictionary/search", json={"word": "Zug", "sentence": "Der Zug fährt ab.", "language": "German"}
         )
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["lemma"], "Hund")
-        self.assertEqual(data["pos"], "noun")
-        self.assertEqual(data["gender"], "der")
-        self.assertIsNone(data["conjugations"])
-        self.assertEqual(data["level"], "A1")
+        entry_data = data["word"]["entries"][0]
+        self.assertEqual(entry_data["genders"], [{"name": "masculine", "article": "der"}])
+        self.assertEqual(
+            entry_data["forms"], [{"name": "genitive", "text": "Zuges"}, {"name": "plural", "text": "Züge"}]
+        )
+        self.assertEqual(entry_data["senses"][0]["subsenses"][0]["definition"], "train")
+        self.assertEqual(data["index"]["subsense"], 0)
+        self.assertEqual(data["word"]["origin"]["url"], "https://en.wiktionary.org/wiki/Zug")
+        self.assertEqual(data["word"]["origin"]["license"], "CC BY-SA 4.0")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,11 @@
-from dataclasses import dataclass
 from datetime import datetime
 
+from domain.model.base import Entity
 
-@dataclass
-class User:
+
+class User(Entity):
     """Domain model representing a user."""
 
-    id: str
     name: str
     email: str
     created_at: datetime

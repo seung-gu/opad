@@ -133,5 +133,5 @@ Always use `uv run` for Python commands, never `python3` or `python`.
 6. Web: Poll `/jobs/{job_id}` for status
 
 **Data Storage:**
-- MongoDB: `articles`, `vocabularies`, `users` collections
+- MongoDB: `articles`, `vocabulary_cards`, `vocabulary_occurrences`, `users` collections
 - Redis: Job queue (`opad:jobs`), job status (`opad:job:{id}`)

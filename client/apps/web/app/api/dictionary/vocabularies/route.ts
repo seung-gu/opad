@@ -38,12 +38,14 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const language = searchParams.get('language')
 
-    // Build query string for aggregated vocabulary list
+    // Build query string for the vocabulary cards
     const queryParams = new URLSearchParams()
-    if (language) {
-      queryParams.append('language', language)
+    for (const name of ['language', 'skip', 'limit']) {
+      const value = searchParams.get(name)
+      if (value) {
+        queryParams.append(name, value)
+      }
     }
 
     const url = `${apiBaseUrl}/dictionary/vocabularies${queryParams.toString() ? '?' + queryParams.toString() : ''}`

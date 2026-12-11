@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
-
+from domain.model.base import Entity, ValueObject
 from domain.model.cefr import Level
-
-if TYPE_CHECKING:
-    from domain.model.token_usage import LLMCallResult
+from domain.model.token_usage import LLMCallResult
 
 
 class ArticleStatus(str, Enum):
@@ -25,10 +21,8 @@ class ArticleStatus(str, Enum):
     DELETED = "deleted"
 
 
-class ArticleInputs(BaseModel):
+class ArticleInputs(ValueObject):
     """Input parameters for article generation."""
-
-    model_config = ConfigDict(frozen=True)
 
     language: str
     level: Level | None = None
@@ -41,10 +35,8 @@ class ArticleInputs(BaseModel):
 # ── Value Objects ────────────────────────────────────────
 
 
-class SourceInfo(BaseModel):
+class SourceInfo(ValueObject):
     """Source metadata from the original news article."""
-
-    model_config = ConfigDict(frozen=True)
 
     title: str
     source_name: str
@@ -64,26 +56,24 @@ class SourceInfo(BaseModel):
         return line
 
 
-@dataclass(frozen=True)
-class GenerationResult:
-    """Article generation result — framework-agnostic domain DTO."""
+class GenerationResult(ValueObject):
+    """What the article generator returns: the text, its news source, and each agent's LLM usage."""
 
     content: str
     source: SourceInfo
-    agent_usage: list[tuple[str, LLMCallResult]]
+    agent_usage: tuple[tuple[str, LLMCallResult], ...]
 
 
 # ── Article Domain Model ─────────────────────────────────
 
 
-class Article(BaseModel):
+class Article(Entity):
     """The reading material a user asked for, from the request to the finished text.
 
     content holds the text of the moment: the text the user gave (or nothing), then the news
     article found, the rewrite, and finally the reviewed text the user reads.
     """
 
-    id: str
     inputs: ArticleInputs
     status: ArticleStatus
     created_at: datetime
@@ -101,7 +91,6 @@ class Article(BaseModel):
         """Create a new Article in RUNNING status with generated IDs."""
         now = datetime.now(timezone.utc)
         return Article(
-            id=str(uuid.uuid4()),
             inputs=inputs,
             status=ArticleStatus.RUNNING,
             created_at=now,
@@ -151,9 +140,8 @@ class Article(BaseModel):
 # ── Articles Collection ──────────────────────────────────
 
 
-@dataclass
-class Articles:
-    """Collection wrapper for paginated article results."""
+class Articles(ValueObject):
+    """A page of articles (`items`) and how many match in all (`total`)."""
 
-    items: list[Article]
+    items: tuple[Article, ...]
     total: int

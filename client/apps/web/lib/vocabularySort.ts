@@ -1,4 +1,4 @@
-import { VocabularyCount } from '@opad/libs'
+import { VocabularyCard } from '@opad/libs'
 
 export type VocabularySort = 'frequency' | 'recent' | 'alphabetical'
 
@@ -9,23 +9,24 @@ export const VOCABULARY_SORTS: { value: VocabularySort; label: string }[] = [
 ]
 
 /**
- * Orders vocabulary entries for display.
+ * Orders vocabulary cards for display.
  *
  * - frequency: most saved first, ties broken alphabetically (mirrors the
  *   backend's own `count desc, lemma asc`, so it is the default)
- * - recent: most recently saved first. `created_at` on an aggregated entry is
- *   the latest save for that lemma, not the first one
+ * - recent: most recently saved first, by the card's newest occurrence
  * - alphabetical: by lemma, accent-insensitive so German umlauts sort with
  *   their base letter rather than after z
  *
  * Returns a new array; the input is left alone.
  */
 export function sortVocabularies(
-  entries: VocabularyCount[],
+  entries: VocabularyCard[],
   sort: VocabularySort,
-): VocabularyCount[] {
-  const byLemma = (a: VocabularyCount, b: VocabularyCount) =>
+): VocabularyCard[] {
+  const byLemma = (a: VocabularyCard, b: VocabularyCard) =>
     a.lemma.localeCompare(b.lemma, undefined, { sensitivity: 'base' })
+  // Occurrences come newest first
+  const lastSaved = (card: VocabularyCard) => Date.parse(card.occurrences[0]?.created_at ?? '')
 
   const sorted = [...entries]
 
@@ -35,11 +36,11 @@ export function sortVocabularies(
 
   if (sort === 'recent') {
     return sorted.sort((a, b) => {
-      const diff = Date.parse(b.created_at) - Date.parse(a.created_at)
+      const diff = lastSaved(b) - lastSaved(a)
       // Unparseable or identical timestamps fall back to a stable order
       return Number.isNaN(diff) || diff === 0 ? byLemma(a, b) : diff
     })
   }
 
-  return sorted.sort((a, b) => b.count - a.count || byLemma(a, b))
+  return sorted.sort((a, b) => b.occurrences.length - a.occurrences.length || byLemma(a, b))
 }

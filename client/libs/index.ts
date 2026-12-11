@@ -1,4 +1,4 @@
-export type { Article, ArticleStatus, ArticleListResponse, ArticleListFilters, Conjugations, Vocabulary, VocabularyCount } from './types/article'
+export type { Article, ArticleStatus, ArticleListResponse, ArticleListFilters, Entry, Occurrence, Origin, Sense, VocabularyCard, WordLookup } from './types/article'
 export type { TokenUsageSummary, TokenUsageRecord, OperationUsage, DailyUsage } from './types/usage'
 export { formatDate, formatDateShort, formatDateTime, formatBytes, formatNumber, formatArticleCount } from './utils/formatters'
 export { getCefrCategory, getCefrLabel, type CefrCategory } from './utils/cefr'

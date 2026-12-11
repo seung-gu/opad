@@ -139,79 +139,6 @@
         "title": "AuthResponse",
         "type": "object"
       },
-      "Conjugations": {
-        "description": "Verb conjugation forms and noun declension forms.",
-        "properties": {
-          "auxiliary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Auxiliary"
-          },
-          "genitive": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Genitive"
-          },
-          "participle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Participle"
-          },
-          "past": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Past"
-          },
-          "plural": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plural"
-          },
-          "present": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Present"
-          }
-        },
-        "title": "Conjugations",
-        "type": "object"
-      },
       "DailyUsage": {
         "description": "Token usage for a single day.",
         "properties": {
@@ -287,6 +214,119 @@
         "title": "DuplicateArticleResponse",
         "type": "object"
       },
+      "Entry-Input": {
+        "description": "One entry of a word: its grammar and its senses.",
+        "properties": {
+          "forms": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Form"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "genders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Gender"
+            },
+            "title": "Genders",
+            "type": "array"
+          },
+          "phonetics": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phonetics"
+          },
+          "pos": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pos"
+          },
+          "senses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Sense-Input"
+            },
+            "title": "Senses",
+            "type": "array"
+          }
+        },
+        "title": "Entry",
+        "type": "object"
+      },
+      "Entry-Output": {
+        "description": "One entry of a word: its grammar and its senses.",
+        "properties": {
+          "forms": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Form"
+            },
+            "title": "Forms",
+            "type": "array"
+          },
+          "genders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Gender"
+            },
+            "title": "Genders",
+            "type": "array"
+          },
+          "phonetics": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phonetics"
+          },
+          "pos": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pos"
+          },
+          "senses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Sense-Output"
+            },
+            "title": "Senses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pos",
+          "genders",
+          "phonetics",
+          "forms",
+          "senses"
+        ],
+        "title": "Entry",
+        "type": "object"
+      },
       "ErrorResponse": {
         "description": "Body of an error response whose detail is a sentence.",
         "properties": {
@@ -300,6 +340,44 @@
           "detail"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "Form": {
+        "description": "A form of the word, e.g. the plural \"Bänke\". name is one of its language's forms.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "title": "Form",
+        "type": "object"
+      },
+      "Gender": {
+        "description": "A grammatical gender of a language, with its definite article.",
+        "properties": {
+          "article": {
+            "title": "Article",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "article"
+        ],
+        "title": "Gender",
         "type": "object"
       },
       "GenerateRequest": {
@@ -490,6 +568,134 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MeaningIndex-Input": {
+        "description": "Where a meaning is in a word: its entry, sense, and subsense if it is one. \"1.0.2\" in the LLM's answer.",
+        "properties": {
+          "entry": {
+            "default": 0,
+            "title": "Entry",
+            "type": "integer"
+          },
+          "sense": {
+            "default": 0,
+            "title": "Sense",
+            "type": "integer"
+          },
+          "subsense": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subsense"
+          }
+        },
+        "title": "MeaningIndex",
+        "type": "object"
+      },
+      "MeaningIndex-Output": {
+        "description": "Where a meaning is in a word: its entry, sense, and subsense if it is one. \"1.0.2\" in the LLM's answer.",
+        "properties": {
+          "entry": {
+            "default": 0,
+            "title": "Entry",
+            "type": "integer"
+          },
+          "sense": {
+            "default": 0,
+            "title": "Sense",
+            "type": "integer"
+          },
+          "subsense": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subsense"
+          }
+        },
+        "required": [
+          "entry",
+          "sense",
+          "subsense"
+        ],
+        "title": "MeaningIndex",
+        "type": "object"
+      },
+      "Occurrence": {
+        "description": "A place the word occurred: the sentence of an article it was saved from.",
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "form": {
+            "title": "Form",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "related_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Words"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Span Id"
+          }
+        },
+        "required": [
+          "id",
+          "article_id",
+          "form",
+          "sentence",
+          "meaning",
+          "related_words",
+          "span_id",
+          "created_at"
+        ],
+        "title": "Occurrence",
+        "type": "object"
+      },
       "OperationUsage": {
         "description": "Token usage breakdown by operation type.",
         "properties": {
@@ -515,6 +721,122 @@
           "count"
         ],
         "title": "OperationUsage",
+        "type": "object"
+      },
+      "Origin-Input": {
+        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.\npending: to be looked up in the dictionary again later.",
+        "properties": {
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "license_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Url"
+          },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "api",
+              "llm"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "Origin",
+        "type": "object"
+      },
+      "Origin-Output": {
+        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.\npending: to be looked up in the dictionary again later.",
+        "properties": {
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "license_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Url"
+          },
+          "pending": {
+            "default": false,
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "api",
+              "llm"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "source",
+          "pending",
+          "url",
+          "license",
+          "license_url"
+        ],
+        "title": "Origin",
         "type": "object"
       },
       "PublishRejectedResponse": {
@@ -677,120 +999,64 @@
         "title": "SearchRequest",
         "type": "object"
       },
-      "SearchResponse": {
-        "description": "Response model for word search.",
+      "Sense-Input": {
         "properties": {
-          "conjugations": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Conjugations"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Verb conjugations by tense"
-          },
           "definition": {
             "title": "Definition",
             "type": "string"
           },
           "examples": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Example sentences from dictionary",
-            "title": "Examples"
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
           },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Grammatical gender: der/die/das, le/la, el/la",
-            "title": "Gender"
-          },
-          "lemma": {
-            "title": "Lemma",
-            "type": "string"
-          },
-          "level": {
-            "anyOf": [
-              {
-                "enum": [
-                  "A1",
-                  "A2",
-                  "B1",
-                  "B2",
-                  "C1",
-                  "C2"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "CEFR level (A1-C2)",
-            "title": "Level"
-          },
-          "phonetics": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "IPA pronunciation (e.g., /hʊnt/)",
-            "title": "Phonetics"
-          },
-          "pos": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Part of speech: noun, verb, adjective, etc.",
-            "title": "Pos"
-          },
-          "related_words": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "All words in sentence belonging to this lemma (e.g., for separable verbs)",
-            "title": "Related Words"
+          "subsenses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Subsense-Input"
+            },
+            "title": "Subsenses",
+            "type": "array"
           }
         },
         "required": [
-          "lemma",
           "definition"
         ],
-        "title": "SearchResponse",
+        "title": "Sense",
+        "type": "object"
+      },
+      "Sense-Output": {
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "examples": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "subsenses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Subsense-Output"
+            },
+            "title": "Subsenses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "definition",
+          "examples",
+          "subsenses"
+        ],
+        "title": "Sense",
         "type": "object"
       },
       "SourceInfo": {
@@ -843,6 +1109,49 @@
           "source_name"
         ],
         "title": "SourceInfo",
+        "type": "object"
+      },
+      "Subsense-Input": {
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "examples": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "title": "Subsense",
+        "type": "object"
+      },
+      "Subsense-Output": {
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "examples": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "definition",
+          "examples"
+        ],
+        "title": "Subsense",
         "type": "object"
       },
       "TokenUsageResponse": {
@@ -992,88 +1301,21 @@
         "title": "ValidationError",
         "type": "object"
       },
-      "VocabularyCountResponse": {
-        "description": "Response model for vocabulary with count (grouped by lemma).",
+      "VocabularyCardResponse": {
+        "description": "A vocabulary card: one entry of a word, with the places it occurred, newest first.",
         "properties": {
-          "article_id": {
-            "description": "Most recent article ID",
-            "title": "Article Id",
-            "type": "string"
-          },
-          "article_ids": {
-            "description": "Article IDs where this lemma appears",
-            "items": {
-              "type": "string"
-            },
-            "title": "Article Ids",
-            "type": "array"
-          },
-          "conjugations": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Conjugations"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Verb conjugations from most recent entry"
-          },
-          "count": {
-            "description": "Number of times this lemma was saved",
-            "title": "Count",
-            "type": "integer"
-          },
-          "created_at": {
-            "description": "Most recent entry timestamp",
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "definition": {
-            "description": "Most recent definition",
-            "title": "Definition",
-            "type": "string"
-          },
-          "examples": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Example sentences from most recent entry",
-            "title": "Examples"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Grammatical gender from most recent entry",
-            "title": "Gender"
+          "entry": {
+            "$ref": "#/components/schemas/Entry-Output"
           },
           "id": {
-            "description": "Most recent vocabulary ID",
             "title": "Id",
             "type": "string"
           },
           "language": {
-            "description": "Language",
             "title": "Language",
             "type": "string"
           },
           "lemma": {
-            "description": "Dictionary form (lemma)",
             "title": "Lemma",
             "type": "string"
           },
@@ -1094,219 +1336,47 @@
                 "type": "null"
               }
             ],
-            "description": "CEFR level from most recent entry",
+            "description": "CEFR level when the word was first saved",
             "title": "Level"
           },
-          "phonetics": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "IPA pronunciation from most recent entry",
-            "title": "Phonetics"
+          "occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/Occurrence"
+            },
+            "title": "Occurrences",
+            "type": "array"
           },
-          "pos": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Part of speech from most recent entry",
-            "title": "Pos"
-          },
-          "related_words": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Related words from most recent entry",
-            "title": "Related Words"
-          },
-          "sentence": {
-            "description": "Most recent sentence context",
-            "title": "Sentence",
-            "type": "string"
-          },
-          "span_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Span ID from most recent entry",
-            "title": "Span Id"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "User ID",
-            "title": "User Id"
-          },
-          "word": {
-            "description": "Most recent word form",
-            "title": "Word",
-            "type": "string"
+          "origin": {
+            "$ref": "#/components/schemas/Origin-Output"
           }
         },
         "required": [
           "id",
-          "article_id",
-          "word",
-          "lemma",
-          "definition",
-          "sentence",
           "language",
-          "created_at",
-          "count",
-          "article_ids"
+          "lemma",
+          "entry",
+          "origin",
+          "occurrences"
         ],
-        "title": "VocabularyCountResponse",
+        "title": "VocabularyCardResponse",
         "type": "object"
       },
       "VocabularyRequest": {
-        "description": "Request model for adding vocabulary.",
+        "description": "A looked-up word to save, with where it occurred.",
         "properties": {
           "article_id": {
             "description": "Article ID",
             "title": "Article Id",
             "type": "string"
           },
-          "conjugations": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Verb conjugations by tense",
-            "title": "Conjugations"
-          },
-          "definition": {
-            "description": "Word definition",
-            "title": "Definition",
+          "form": {
+            "description": "The word as written in the sentence: the one clicked",
+            "title": "Form",
             "type": "string"
           },
-          "examples": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Example sentences from dictionary",
-            "title": "Examples"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Grammatical gender: der/die/das, le/la, el/la",
-            "title": "Gender"
-          },
-          "language": {
-            "description": "Language",
-            "title": "Language",
-            "type": "string"
-          },
-          "lemma": {
-            "description": "Dictionary form (lemma)",
-            "title": "Lemma",
-            "type": "string"
-          },
-          "level": {
-            "anyOf": [
-              {
-                "enum": [
-                  "A1",
-                  "A2",
-                  "B1",
-                  "B2",
-                  "C1",
-                  "C2"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "CEFR level (A1-C2)",
-            "title": "Level"
-          },
-          "phonetics": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "IPA pronunciation (e.g., /hʊnt/)",
-            "title": "Phonetics"
-          },
-          "pos": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Part of speech: noun, verb, adjective, etc.",
-            "title": "Pos"
-          },
-          "related_words": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "All words in sentence belonging to this lemma",
-            "title": "Related Words"
+          "lookup": {
+            "$ref": "#/components/schemas/WordLookup-Input",
+            "description": "The search response, as it came"
           },
           "sentence": {
             "description": "Sentence context",
@@ -1324,95 +1394,87 @@
             ],
             "description": "Span ID of the clicked word",
             "title": "Span Id"
-          },
-          "word": {
-            "description": "Original word clicked",
-            "title": "Word",
-            "type": "string"
           }
         },
         "required": [
+          "lookup",
           "article_id",
-          "word",
-          "lemma",
-          "definition",
-          "sentence",
-          "language"
+          "form",
+          "sentence"
         ],
         "title": "VocabularyRequest",
         "type": "object"
       },
-      "VocabularyResponse": {
-        "description": "Response model for vocabulary.",
+      "Word-Input": {
         "properties": {
-          "article_id": {
-            "description": "Article ID",
-            "title": "Article Id",
-            "type": "string"
-          },
-          "conjugations": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Conjugations"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Verb conjugations by tense"
-          },
-          "created_at": {
-            "description": "Creation timestamp",
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "definition": {
-            "description": "Word definition",
-            "title": "Definition",
-            "type": "string"
-          },
-          "examples": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Example sentences from dictionary",
-            "title": "Examples"
-          },
-          "gender": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Grammatical gender: der/die/das, le/la, el/la",
-            "title": "Gender"
-          },
-          "id": {
-            "description": "Vocabulary ID",
-            "title": "Id",
-            "type": "string"
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Entry-Input"
+            },
+            "title": "Entries",
+            "type": "array"
           },
           "language": {
-            "description": "Language",
             "title": "Language",
             "type": "string"
           },
           "lemma": {
-            "description": "Dictionary form (lemma)",
             "title": "Lemma",
             "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin-Input"
+          }
+        },
+        "required": [
+          "language",
+          "lemma",
+          "origin"
+        ],
+        "title": "Word",
+        "type": "object"
+      },
+      "Word-Output": {
+        "properties": {
+          "entries": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Entry-Output"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "lemma": {
+            "title": "Lemma",
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin-Output"
+          }
+        },
+        "required": [
+          "language",
+          "lemma",
+          "entries",
+          "origin"
+        ],
+        "title": "Word",
+        "type": "object"
+      },
+      "WordLookup-Input": {
+        "description": "A word looked up in its sentence: the whole word, the meaning it has in the sentence, and the\nwords of the sentence that form it (a separable verb's prefix, a reflexive pronoun).",
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/MeaningIndex-Input",
+            "default": {
+              "entry": 0,
+              "sense": 0
+            }
           },
           "level": {
             "anyOf": [
@@ -1431,32 +1493,7 @@
                 "type": "null"
               }
             ],
-            "description": "CEFR level (A1-C2)",
             "title": "Level"
-          },
-          "phonetics": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "IPA pronunciation (e.g., /hʊnt/)",
-            "title": "Phonetics"
-          },
-          "pos": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Part of speech: noun, verb, adjective, etc.",
-            "title": "Pos"
           },
           "related_words": {
             "anyOf": [
@@ -1470,55 +1507,72 @@
                 "type": "null"
               }
             ],
-            "description": "All words in sentence belonging to this lemma",
             "title": "Related Words"
           },
-          "sentence": {
-            "description": "Sentence context",
-            "title": "Sentence",
-            "type": "string"
-          },
-          "span_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Span ID of the clicked word",
-            "title": "Span Id"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "User ID for multi-user support",
-            "title": "User Id"
-          },
           "word": {
-            "description": "Original word clicked",
-            "title": "Word",
-            "type": "string"
+            "$ref": "#/components/schemas/Word-Input"
           }
         },
         "required": [
-          "id",
-          "article_id",
-          "word",
-          "lemma",
-          "definition",
-          "sentence",
-          "language",
-          "created_at"
+          "word"
         ],
-        "title": "VocabularyResponse",
+        "title": "WordLookup",
+        "type": "object"
+      },
+      "WordLookup-Output": {
+        "description": "A word looked up in its sentence: the whole word, the meaning it has in the sentence, and the\nwords of the sentence that form it (a separable verb's prefix, a reflexive pronoun).",
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/MeaningIndex-Output",
+            "default": {
+              "entry": 0,
+              "sense": 0
+            }
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A1",
+                  "A2",
+                  "B1",
+                  "B2",
+                  "C1",
+                  "C2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "related_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Words"
+          },
+          "word": {
+            "$ref": "#/components/schemas/Word-Output"
+          }
+        },
+        "required": [
+          "word",
+          "index",
+          "related_words",
+          "level"
+        ],
+        "title": "WordLookup",
         "type": "object"
       }
     },
@@ -2102,7 +2156,7 @@
     },
     "/articles/{article_id}/vocabularies": {
       "get": {
-        "description": "Get vocabularies for a specific article.",
+        "description": "Get the vocabulary cards of the words saved from a specific article, with all their occurrences.",
         "operationId": "get_article_vocabularies_articles__article_id__vocabularies_get",
         "parameters": [
           {
@@ -2121,7 +2175,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/VocabularyResponse"
+                    "$ref": "#/components/schemas/VocabularyCardResponse"
                   },
                   "title": "Response Get Article Vocabularies Articles  Article Id  Vocabularies Get",
                   "type": "array"
@@ -2381,6 +2435,102 @@
         ]
       }
     },
+    "/dictionary/occurrences/{occurrence_id}": {
+      "delete": {
+        "description": "Remove one place a saved word occurred. A card left with none is deleted.",
+        "operationId": "delete_occurrence_dictionary_occurrences__occurrence_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "occurrence_id",
+            "required": true,
+            "schema": {
+              "title": "Occurrence Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Occurrence",
+        "tags": [
+          "vocabulary"
+        ]
+      }
+    },
     "/dictionary/search": {
       "post": {
         "description": "Search for word definition and lemma using hybrid approach.\n\nThis endpoint uses a hybrid approach combining:\n1. LLM (reduced prompt): Extracts lemma, related_words, and CEFR level\n2. Free Dictionary API: Provides definition, POS, pronunciation, and forms\n\nIf the hybrid approach fails, falls back to full LLM.\n\nRequires authentication to prevent API abuse.",
@@ -2400,7 +2550,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SearchResponse"
+                  "$ref": "#/components/schemas/WordLookup-Output"
                 }
               }
             },
@@ -2480,7 +2630,7 @@
     },
     "/dictionary/vocabularies": {
       "get": {
-        "description": "Get aggregated vocabulary list grouped by lemma with counts.",
+        "description": "Get the vocabulary cards: one per entry of a word, most occurrences first.",
         "operationId": "get_vocabularies_list_dictionary_vocabularies_get",
         "parameters": [
           {
@@ -2526,7 +2676,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/VocabularyCountResponse"
+                    "$ref": "#/components/schemas/VocabularyCardResponse"
                   },
                   "title": "Response Get Vocabularies List Dictionary Vocabularies Get",
                   "type": "array"
@@ -2577,17 +2727,17 @@
         ]
       }
     },
-    "/dictionary/vocabularies/{vocabulary_id}": {
+    "/dictionary/vocabularies/{card_id}": {
       "delete": {
-        "description": "Delete a vocabulary word.",
-        "operationId": "delete_vocabulary_word_dictionary_vocabularies__vocabulary_id__delete",
+        "description": "Delete a vocabulary card with all its occurrences.",
+        "operationId": "delete_vocabulary_card_dictionary_vocabularies__card_id__delete",
         "parameters": [
           {
             "in": "path",
-            "name": "vocabulary_id",
+            "name": "card_id",
             "required": true,
             "schema": {
-              "title": "Vocabulary Id",
+              "title": "Card Id",
               "type": "string"
             }
           }
@@ -2641,6 +2791,16 @@
             },
             "description": "Validation Error"
           },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -2657,7 +2817,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Delete Vocabulary Word",
+        "summary": "Delete Vocabulary Card",
         "tags": [
           "vocabulary"
         ]
@@ -2665,7 +2825,7 @@
     },
     "/dictionary/vocabulary": {
       "post": {
-        "description": "Add a word to vocabulary list.",
+        "description": "Save a looked-up word where it occurred. Returns its card, this occurrence first.",
         "operationId": "add_vocabulary_dictionary_vocabulary_post",
         "requestBody": {
           "content": {
@@ -2682,7 +2842,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VocabularyResponse"
+                  "$ref": "#/components/schemas/VocabularyCardResponse"
                 }
               }
             },

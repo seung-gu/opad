@@ -9,7 +9,7 @@ from adapter.inbound.api.dependencies import (
     get_article_repo,
     get_article_submission_service,
     get_publish_service,
-    get_vocab_repo,
+    get_vocabulary_service,
 )
 from adapter.inbound.api.error import (
     article_errors,
@@ -28,14 +28,14 @@ from adapter.inbound.api.models.article import (
 )
 from adapter.inbound.api.models.error import DuplicateArticle
 from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.models.vocabulary import VocabularyResponse
+from adapter.inbound.api.models.vocabulary import VocabularyCardResponse
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import ArticleRejectedError, DomainError, DuplicateArticleError, EnqueueError
 from port.inbound.article_submission import ArticleSubmissionServicePort
 from port.inbound.publish import PublishServicePort
+from port.inbound.vocabulary import VocabularyServicePort
 from port.outbound.repository.article import ArticleRepository
-from port.outbound.repository.vocabulary import VocabularyRepository
 
 logger = logging.getLogger(__name__)
 
@@ -238,48 +238,27 @@ async def get_article_content(
 
 @router.get(
     "/{article_id}/vocabularies",
-    response_model=list[VocabularyResponse],
+    response_model=list[VocabularyCardResponse],
     responses={**auth_errors(), **unavailable_errors(), **article_errors()},
 )
 async def get_article_vocabularies(
     article_id: str,
     current_user: Annotated[UserResponse, Depends(get_current_user_required)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
-    vocab_repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
+    vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
-    """Get vocabularies for a specific article."""
+    """Get the vocabulary cards of the words saved from a specific article, with all their occurrences."""
     article = _get_article_or_404(repo, article_id)
     _check_ownership(article, current_user, article_id, "access")
 
-    vocabs = vocab_repo.find(article_id=article_id, user_id=current_user.id)
+    cards = vocabulary.find_cards(current_user.id, article_id=article_id, limit=0)
 
     logger.info(
         "Article vocabularies retrieved",
-        extra={"articleId": article_id, "count": len(vocabs), "userId": current_user.id},
+        extra={"articleId": article_id, "count": len(cards), "userId": current_user.id},
     )
 
-    return [
-        {
-            "id": v.id,
-            "article_id": v.article_id,
-            "word": v.word,
-            "lemma": v.lemma,
-            "definition": v.definition,
-            "sentence": v.sentence,
-            "language": v.language,
-            "related_words": v.related_words,
-            "span_id": v.span_id,
-            "created_at": v.created_at,
-            "user_id": v.user_id,
-            "pos": v.grammar.pos if v.grammar else None,
-            "gender": v.grammar.gender if v.grammar else None,
-            "phonetics": v.grammar.phonetics if v.grammar else None,
-            "conjugations": v.grammar.conjugations if v.grammar else None,
-            "level": v.level,
-            "examples": v.grammar.examples if v.grammar else None,
-        }
-        for v in vocabs
-    ]
+    return [VocabularyCardResponse.from_card(card) for card in cards]
 
 
 @router.delete("/{article_id}", responses={**auth_errors(), **unavailable_errors(), **article_errors()})

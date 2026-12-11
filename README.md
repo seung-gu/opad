@@ -155,7 +155,7 @@ For detailed information on the pipeline architecture, see the **[API Types READ
    ```
    Generates: `client/libs/api-types/api.generated.ts`
 
-3. **Wrap Generated Types (Domain Models)**: We create domain-specific wrapper types (e.g., `Article`, `Vocabulary`) based on the raw generated types (e.g., `ArticleResponse`, `VocabularyResponse`). This allows us to safely handle API nullability and maintain backward compatibility for frontend-specific Enums:
+3. **Wrap Generated Types (Domain Models)**: We create domain-specific wrapper types (e.g., `Article`, `VocabularyCard`) based on the raw generated types (e.g., `ArticleResponse`, `VocabularyCardResponse`). This allows us to safely handle API nullability and maintain backward compatibility for frontend-specific Enums:
    ```typescript
    // Example from client/libs/types/article.ts
    import type { components } from '../api-types/api.generated';
