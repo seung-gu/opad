@@ -1,58 +1,49 @@
-"""Port for vocabulary data access."""
+"""Port for vocabulary data access: vocabulary cards, each with its occurrences."""
 
 from typing import Protocol
 
 from domain.model.cefr import Level
-from domain.model.vocabulary import Vocabulary, VocabularyCount
+from domain.model.vocabulary import VocabularyCard
 
 
 class VocabularyRepository(Protocol):
-    """Protocol for vocabulary data access (CRUD + aggregate queries)."""
+    """Protocol for vocabulary data access. Cards come and go whole, with all their occurrences."""
 
-    def save(self, vocab: Vocabulary) -> str | None:
-        """Save a vocabulary entry, skipping duplicates based on identity.
+    def save(self, card: VocabularyCard) -> bool:
+        """Insert or replace a card and its occurrences; occurrences no longer on the card are removed.
 
-        Uses vocab.identity to check for existing entries.
-        Returns existing ID if duplicate, new ID if inserted, None on failure.
+        Returns False on failure.
         """
         ...
 
-    def find_duplicate(self, vocab: Vocabulary) -> Vocabulary | None:
-        """Find an existing entry with the same business identity."""
+    def get(self, card_id: str) -> VocabularyCard | None:
+        """Get a card by its ID."""
         ...
 
-    def get_by_id(self, vocabulary_id: str) -> Vocabulary | None:
-        """Get a single vocabulary entry by ID."""
+    def get_by_occurrence(self, occurrence_id: str) -> VocabularyCard | None:
+        """The card one of whose occurrences has this ID."""
         ...
 
-    def find(
+    def find_by_lemma(self, user_id: str, language: str, lemma: str) -> list[VocabularyCard]:
+        """The user's cards of this word: one per entry saved."""
+        ...
+
+    def delete(self, card_id: str) -> bool:
+        """Delete a card with its occurrences. Returns True if deleted, False if not found or on failure."""
+        ...
+
+    def find_cards(
         self,
-        article_id: str | None = None,
-        user_id: str | None = None,
-        lemma: str | None = None,
-    ) -> list[Vocabulary]:
-        """Get vocabularies filtered by article_id, user_id, and/or lemma.
-
-        Lemma matching is case-insensitive. Sorted by created_at descending.
-        """
-        ...
-
-    def update_span_id(self, vocabulary_id: str, span_id: str) -> None:
-        """Update span_id of an existing vocabulary entry."""
-        ...
-
-    def delete(self, vocabulary_id: str) -> bool:
-        """Delete a vocabulary entry. Returns True if deleted, False if not found."""
-        ...
-
-    def count_by_lemma(
-        self,
+        user_id: str,
         language: str | None = None,
-        user_id: str | None = None,
+        article_id: str | None = None,
         skip: int = 0,
         limit: int = 100,
-    ) -> list[VocabularyCount]:
-        """Aggregate vocabulary counts grouped by language + lemma, sorted by count descending."""
+    ) -> list[VocabularyCard]:
+        """The user's cards, most occurrences first, then by lemma.
+
+        With article_id, only the cards that occurred in that article. A limit of 0 returns all.
+        """
         ...
 
     def find_lemmas(
@@ -62,5 +53,8 @@ class VocabularyRepository(Protocol):
         levels: list[Level] | None = None,
         limit: int = 50,
     ) -> list[str]:
-        """Get distinct lemmas sorted by frequency (desc) then recency (desc)."""
+        """Lemmas of the user's cards, most occurrences first, then most recent.
+
+        With levels, only cards at those levels count.
+        """
         ...

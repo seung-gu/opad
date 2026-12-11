@@ -1,68 +1,37 @@
 """Sense selection module — Step 2 of the dictionary lookup pipeline.
 
-Given dictionary entries (from the dictionary port), selects the best
-entry/sense/subsense that matches the word usage in context, using an LLM.
+Given a word from the dictionary, asks an LLM which entry/sense/subsense matches the word's use
+in the sentence.
 """
 
 import logging
-from typing import Any
+import re
 
 from domain.model.token_usage import LLMCallResult
-from domain.model.vocabulary import SenseResult
-from port.outbound.dictionary import DictionaryPort
+from domain.model.vocabulary import MeaningIndex, Word
 from port.outbound.llm import LLMPort
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_LABEL = "0.0"
 
-
-# ---------------------------------------------------------------------------
-# Public interface
-# ---------------------------------------------------------------------------
-
-
-async def select_best_sense(
+async def select_meaning(
     sentence: str,
     word: str,
-    entries: list[dict[str, Any]],
-    dictionary: DictionaryPort,
-    llm: LLMPort,
-    model: str = "openai/gpt-4.1-mini",
-) -> tuple[SenseResult, str, LLMCallResult | None]:
-    """Select the best sense from dictionary entries for a word in context.
-
-    Returns:
-        (SenseResult, label, LLMCallResult | None).
-    """
-    if not entries:
-        return SenseResult(), DEFAULT_LABEL, None
-
-    return await _pick_sense(sentence, word, entries, dictionary, llm, model)
-
-
-# ---------------------------------------------------------------------------
-# LLM sense selection
-# ---------------------------------------------------------------------------
-
-
-async def _pick_sense(
-    sentence: str,
-    word: str,
-    entries: list[dict[str, Any]],
-    dictionary: DictionaryPort,
+    found: Word,
     llm: LLMPort,
     model: str,
-) -> tuple[SenseResult, str, LLMCallResult | None]:
-    """Select best sense via LLM and return complete SenseResult.
+) -> tuple[MeaningIndex, LLMCallResult | None]:
+    """Where the meaning of the clicked word is in the found word.
 
-    Skips LLM if build_sense_listing returns None (trivial).
+    Skips the LLM when the word has only one meaning. Falls back to the first sense when the LLM fails.
+
+    Returns:
+        (MeaningIndex, LLMCallResult | None).
     """
-    listing = dictionary.build_sense_listing(entries)
-    if listing is None:
-        return dictionary.get_sense(entries, DEFAULT_LABEL), DEFAULT_LABEL, None
+    if _has_one_meaning(found):
+        return MeaningIndex(), None
 
-    prompt = _build_sense_prompt(sentence, word, listing)
+    prompt = _build_sense_prompt(sentence, word, _format_sense_listing(found))
 
     try:
         content, stats = await llm.call(
@@ -72,19 +41,50 @@ async def _pick_sense(
             timeout=15,
             max_tokens=10,
         )
-        return dictionary.get_sense(entries, content), content, stats
+        return read_label(found, content), stats
     except Exception as e:
         logger.warning(
             "Failed to select sense via LLM, using defaults",
             extra={"error": str(e)},
         )
 
-    return dictionary.get_sense(entries, DEFAULT_LABEL), DEFAULT_LABEL, None
+    return MeaningIndex(), None
 
 
-# ---------------------------------------------------------------------------
-# Prompt construction
-# ---------------------------------------------------------------------------
+def read_label(found: Word, label: str) -> MeaningIndex:
+    """The index in the LLM's answer ("1.0" or "1.0.2"), moved into the word's range. 0.0 when there is none."""
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", label)
+    if not match:
+        return MeaningIndex()
+
+    entry = min(int(match.group(1)), len(found.entries) - 1)
+    senses = found.entries[entry].senses
+    sense = min(int(match.group(2)), len(senses) - 1)
+    subsenses = senses[sense].subsenses
+
+    subsense = None
+    if match.group(3) and subsenses:
+        subsense = min(int(match.group(3)), len(subsenses) - 1)
+    return MeaningIndex(entry=entry, sense=sense, subsense=subsense)
+
+
+def _has_one_meaning(found: Word) -> bool:
+    if len(found.entries) != 1:
+        return False
+    senses = found.entries[0].senses
+    return len(senses) == 1 and not senses[0].subsenses
+
+
+def _format_sense_listing(found: Word) -> str:
+    """The word's entries, senses and subsenses, numbered X.Y and X.Y.Z."""
+    lines: list[str] = []
+    for i, entry in enumerate(found.entries):
+        lines.append(f"entries[{i}] ({entry.pos or 'unknown'}):")
+        for j, sense in enumerate(entry.senses):
+            lines.append(f"  {i}.{j} {sense.definition}")
+            for k, sub in enumerate(sense.subsenses):
+                lines.append(f"    {i}.{j}.{k} {sub.definition}")
+    return "\n".join(lines)
 
 
 def _build_sense_prompt(sentence: str, word: str, listing: str) -> str:

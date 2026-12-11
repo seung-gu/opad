@@ -9,15 +9,16 @@ import logging
 
 from json_repair import repair_json
 
+from domain.model.language import get_language
 from domain.model.token_usage import TokenUsage
-from domain.model.vocabulary import GrammaticalInfo, LookupResult
+from domain.model.vocabulary import Entry, Form, Origin, Sense, Word, WordLookup
 from port.inbound.dictionary import DictionaryServicePort
 from port.outbound.dictionary import DictionaryPort
 from port.outbound.llm import LLMPort
 from port.outbound.nlp import NLPPort
 from port.outbound.repository.token_usage import TokenUsageRepository
-from services.lemma_extraction import LemmaResult, extract_lemma
-from services.sense_selection import select_best_sense
+from services.lemma_extraction import extract_lemma
+from services.sense_selection import select_meaning
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class DictionaryService(DictionaryServicePort):
         language: str,
         user_id: str | None = None,
         article_id: str | None = None,
-    ) -> LookupResult:
+    ) -> WordLookup:
         """Perform dictionary lookup using hybrid approach.
 
         Falls back to full LLM when hybrid pipeline fails.
@@ -102,7 +103,7 @@ async def _perform_hybrid_lookup(
     token_usage_repo: TokenUsageRepository | None,
     user_id: str | None,
     article_id: str | None,
-) -> LookupResult | None:
+) -> WordLookup | None:
     """Execute the hybrid pipeline: lemma → API → sense selection."""
     # Step 1: Lemma extraction
     lemma_data, lemma_stats = await extract_lemma(
@@ -139,20 +140,13 @@ async def _perform_hybrid_lookup(
     )
 
     # Step 2: Dictionary API
-    entries = await dictionary.fetch(word=lemma, language=language)
-    if not entries:
+    found = await dictionary.fetch(lemma=lemma, language=language)
+    if not found:
         logger.info("Dictionary API unavailable, falling back to full LLM", extra={"word": word, "lemma": lemma})
         return None
 
     # Step 3: Sense selection
-    sense, sense_label, sense_stats = await select_best_sense(
-        sentence,
-        word,
-        entries,
-        dictionary,
-        llm,
-        model=full_llm_model,
-    )
+    index, sense_stats = await select_meaning(sentence, word, found, llm, model=full_llm_model)
 
     # Track sense selection usage
     if token_usage_repo and user_id and sense_stats:
@@ -165,20 +159,21 @@ async def _perform_hybrid_lookup(
         )
         token_usage_repo.save(usage)
 
-    # Extract grammar via port
-    grammar = dictionary.extract_grammar(entries, sense_label, language)
-
-    # Build final result
-    result = _build_result(lemma_data, grammar, sense)
+    result = WordLookup(
+        word=found,
+        index=index,
+        related_words=lemma_data["related_words"],
+        level=lemma_data["level"],
+    )
 
     logger.info(
         "Word definition extracted (hybrid)",
         extra={
             "word": word,
-            "lemma": result.lemma,
+            "lemma": found.lemma,
             "related_words": result.related_words,
-            "pos": result.grammar.pos,
-            "gender": result.grammar.gender,
+            "pos": result.entry.pos,
+            "index": index.model_dump(),
             "level": result.level,
             "language": language,
         },
@@ -200,7 +195,7 @@ async def _fallback_full_llm(
     token_usage_repo: TokenUsageRepository | None,
     user_id: str | None,
     article_id: str | None,
-) -> LookupResult:
+) -> WordLookup:
     """Fallback to full LLM when hybrid pipeline fails."""
     prompt = _build_full_prompt(
         language=language,
@@ -236,16 +231,10 @@ async def _fallback_full_llm(
                 "language": language,
             },
         )
-        return LookupResult(
-            lemma=result.get("lemma", word),
-            definition=result.get("definition", DEFAULT_DEFINITION),
+        return WordLookup(
+            word=_llm_word(result, word, language),
             related_words=result.get("related_words"),
             level=result.get("level"),
-            grammar=GrammaticalInfo(
-                pos=result.get("pos"),
-                gender=result.get("gender"),
-                conjugations=result.get("conjugations"),
-            ),
         )
 
     logger.warning(
@@ -255,36 +244,30 @@ async def _fallback_full_llm(
             "content_preview": content[:200] if content else None,
         },
     )
-    return LookupResult(
-        lemma=word,
-        definition=DEFAULT_DEFINITION,
+    entry = Entry(senses=(Sense(definition=DEFAULT_DEFINITION),))
+    return WordLookup(word=Word(language=language, lemma=word, entries=(entry,), origin=Origin(source="llm")))
+
+
+def _llm_word(result: dict, word: str, language: str) -> Word:
+    """The word the LLM wrote: one entry with the one meaning it has in the sentence."""
+    lang = get_language(language)
+    gender = None
+    forms = []
+    if lang:
+        gender = lang.gender(result.get("gender"))
+        conjugations = result.get("conjugations")
+        if isinstance(conjugations, dict):
+            for name in lang.forms:
+                if conjugations.get(name):
+                    forms.append(Form(name=name, text=conjugations[name]))
+
+    entry = Entry(
+        pos=result.get("pos"),
+        gender=gender,
+        forms=tuple(forms),
+        senses=(Sense(definition=result.get("definition") or DEFAULT_DEFINITION),),
     )
-
-
-# ------------------------------------------------------------------
-# Result building helpers
-# ------------------------------------------------------------------
-
-
-def _build_result(
-    lemma_data: LemmaResult,
-    grammar: GrammaticalInfo,
-    sense,
-) -> LookupResult:
-    """Merge lemma extraction, API metadata, and sense selection into LookupResult."""
-    return LookupResult(
-        lemma=lemma_data["lemma"],
-        definition=sense.definition or DEFAULT_DEFINITION,
-        related_words=lemma_data["related_words"],
-        level=lemma_data["level"],
-        grammar=GrammaticalInfo(
-            pos=grammar.pos,
-            gender=grammar.gender,
-            phonetics=grammar.phonetics,
-            conjugations=grammar.conjugations,
-            examples=sense.examples,
-        ),
-    )
+    return Word(language=language, lemma=result.get("lemma", word), entries=(entry,), origin=Origin(source="llm"))
 
 
 def _build_full_prompt(language: str, sentence: str, word: str) -> str:

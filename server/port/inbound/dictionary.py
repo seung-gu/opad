@@ -1,8 +1,8 @@
-"""DictionaryServicePort (lookup)."""
+"""DictionaryServicePort: looking up a word in its sentence."""
 
 from abc import ABC, abstractmethod
 
-from domain.model.vocabulary import LookupResult
+from domain.model.vocabulary import WordLookup
 
 
 class DictionaryServicePort(ABC):
@@ -16,5 +16,5 @@ class DictionaryServicePort(ABC):
         language: str,
         user_id: str | None = None,
         article_id: str | None = None,
-    ) -> LookupResult:
-        """Lemma, definition and grammar of the word as used in the sentence."""
+    ) -> WordLookup:
+        """The word the clicked one belongs to, and the meaning it has in the sentence."""
