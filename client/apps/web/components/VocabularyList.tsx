@@ -1,15 +1,25 @@
 'use client'
 
-import { Vocabulary } from '@opad/libs'
+import { VocabularyCard as Card } from '@opad/libs'
 import VocabularyCard from './VocabularyCard'
 
 interface VocabularyListProps {
-  vocabularies: Vocabulary[]
-  onDelete: (vocabId: string) => void
+  cards: Card[]
+  articleId: string
+  onDelete: (occurrenceId: string) => void
 }
 
-export default function VocabularyList({ vocabularies, onDelete }: VocabularyListProps) {
-  if (vocabularies.length === 0) {
+/** The words saved from one article: a row for each place a word occurred in it, newest first. */
+export default function VocabularyList({ cards, articleId, onDelete }: VocabularyListProps) {
+  const rows = cards
+    .flatMap((card) =>
+      card.occurrences
+        .filter((o) => o.article_id === articleId)
+        .map((occurrence) => ({ card, occurrence })),
+    )
+    .sort((a, b) => b.occurrence.created_at.localeCompare(a.occurrence.created_at))
+
+  if (rows.length === 0) {
     return null
   }
 
@@ -18,26 +28,16 @@ export default function VocabularyList({ vocabularies, onDelete }: VocabularyLis
       <div className="flex items-baseline justify-between">
         <h2 className="font-serif text-[19px] italic text-text-strong">Vocabulary</h2>
         <span className="text-[12px] text-text-dim">
-          {vocabularies.length} {vocabularies.length === 1 ? 'word' : 'words'} from this article
+          {rows.length} {rows.length === 1 ? 'word' : 'words'} from this article
         </span>
       </div>
       <ul className="mt-2">
-        {vocabularies.map((vocab) => (
-          <li key={vocab.id} className="border-b border-border-card last:border-b-0">
+        {rows.map(({ card, occurrence }) => (
+          <li key={occurrence.id} className="border-b border-border-card last:border-b-0">
             <VocabularyCard
-              id={vocab.id}
-              lemma={vocab.lemma}
-              word={vocab.word}
-              definition={vocab.definition}
-              sentence={vocab.sentence}
-              gender={vocab.gender}
-              phonetics={vocab.phonetics}
-              pos={vocab.pos}
-              level={vocab.level}
-              conjugations={vocab.conjugations}
-              examples={vocab.examples}
-              variant="list"
-              onDelete={onDelete}
+              card={card}
+              occurrence={occurrence}
+              onDelete={() => onDelete(occurrence.id)}
             />
           </li>
         ))}

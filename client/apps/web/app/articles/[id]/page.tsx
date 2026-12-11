@@ -9,7 +9,7 @@ import VocabularyList from '@/components/VocabularyList'
 import SiteHeader from '@/components/SiteHeader'
 import {
   Article,
-  Vocabulary,
+  VocabularyCard,
   TokenUsageRecord,
   extractAgentName,
   formatOperationName,
@@ -160,14 +160,15 @@ function TokenUsageSection({
 export default function ArticleDetailPage() {
   const params = useParams()
   const articleId = params.id as string
-  const { deleteVocabulary } = useVocabularyDelete()
+  const { deleteOccurrence } = useVocabularyDelete()
 
   const [article, setArticle] = useState<Article | null>(null)
   const [content, setContent] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentJobId, setCurrentJobId] = useState<string | null>(null)
-  const [vocabularies, setVocabularies] = useState<Vocabulary[]>([])
+  // Cards of the words saved from this article, each with all its occurrences
+  const [cards, setCards] = useState<VocabularyCard[]>([])
   const [tokenUsage, setTokenUsage] = useState<TokenUsageRecord[]>([])
   const [tokenUsageLoading, setTokenUsageLoading] = useState(false)
 
@@ -248,7 +249,7 @@ export default function ArticleDetailPage() {
           const vocabResponse = await fetchWithAuth(`/api/articles/${articleId}/vocabularies`)
           if (vocabResponse.ok) {
             const vocabData = await vocabResponse.json()
-            setVocabularies(vocabData)
+            setCards(vocabData)
           }
         } catch (error_) {
           console.error('Error fetching vocabularies:', error_)
@@ -267,22 +268,29 @@ export default function ArticleDetailPage() {
     }
   }, [articleId])
 
-  // Helper to filter out a vocabulary by ID
-  const removeVocabularyById = useCallback((vocabId: string) => {
-    setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
+  // Drop a removed occurrence; a card left with none is gone on the server too
+  const removeOccurrenceById = useCallback((occurrenceId: string) => {
+    setCards((prev) =>
+      prev
+        .map((card) => ({
+          ...card,
+          occurrences: card.occurrences.filter((o) => o.id !== occurrenceId),
+        }))
+        .filter((card) => card.occurrences.length > 0),
+    )
   }, [])
 
   // Listen for vocabulary removal events
   useEffect(() => {
     const handleVocabularyRemoved = (event: CustomEvent) => {
-      removeVocabularyById(event.detail)
+      removeOccurrenceById(event.detail)
     }
 
     globalThis.addEventListener('vocabulary-removed', handleVocabularyRemoved as EventListener)
     return () => {
       globalThis.removeEventListener('vocabulary-removed', handleVocabularyRemoved as EventListener)
     }
-  }, [removeVocabularyById])
+  }, [removeOccurrenceById])
 
   // Fetch token usage function (reusable)
   // isRefresh: true when refreshing existing data (skip loading state to preserve UI)
@@ -316,26 +324,16 @@ export default function ArticleDetailPage() {
     fetchTokenUsage()
   }, [fetchTokenUsage])
 
-  // Handle vocabulary addition
-  const handleAddVocabulary = (newVocab: Vocabulary) => {
-    setVocabularies((prev) => {
-      // Check if already exists (avoid duplicates)
-      if (
-        prev.some(
-          (v) => v.id === newVocab.id || v.lemma.toLowerCase() === newVocab.lemma.toLowerCase(),
-        )
-      ) {
-        return prev
-      }
-      return [...prev, newVocab]
-    })
+  // Handle vocabulary addition: the saved card replaces the one held, or is added
+  const handleAddVocabulary = (card: VocabularyCard) => {
+    setCards((prev) => [...prev.filter((c) => c.id !== card.id), card])
   }
 
-  // Handle vocabulary deletion
-  const handleDeleteVocabulary = async (vocabId: string) => {
+  // Handle removal of one occurrence from the list under the article
+  const handleDeleteVocabulary = async (occurrenceId: string) => {
     try {
-      await deleteVocabulary(vocabId)
-      setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
+      await deleteOccurrence(occurrenceId)
+      removeOccurrenceById(occurrenceId)
     } catch (error_) {
       console.error('Failed to delete vocabulary:', error_)
     }
@@ -441,7 +439,7 @@ export default function ArticleDetailPage() {
                   content={content}
                   language={article?.language}
                   articleId={articleId}
-                  vocabularies={vocabularies}
+                  cards={cards}
                   onAddVocabulary={handleAddVocabulary}
                   onTokenUsageUpdate={() => fetchTokenUsage(true)}
                 />
@@ -457,7 +455,7 @@ export default function ArticleDetailPage() {
         </article>
 
         <div className="space-y-12 pb-4">
-          <VocabularyList vocabularies={vocabularies} onDelete={handleDeleteVocabulary} />
+          <VocabularyList cards={cards} articleId={articleId} onDelete={handleDeleteVocabulary} />
 
           {article.status === 'completed' && (
             <TokenUsageSection loading={tokenUsageLoading} records={tokenUsage} />
