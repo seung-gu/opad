@@ -94,10 +94,9 @@ class FreeDictionaryAdapter:
             )
             return None
         except Exception as e:
-            logger.error(
+            logger.exception(
                 "Unexpected error calling Free Dictionary API",
                 extra={"word": lemma, "language": language, "error": str(e)},
-                exc_info=True,
             )
             return None
 

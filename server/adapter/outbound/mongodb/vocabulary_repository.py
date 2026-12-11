@@ -62,7 +62,7 @@ class MongoVocabularyRepository:
             create_index_safe(self.occurrences, [("user_id", 1), ("article_id", 1)], "idx_occurrence_user_article")
             return True
         except Exception as e:
-            logger.error("Failed to create vocabulary indexes", extra={"error": str(e)})
+            logger.exception("Failed to create vocabulary indexes", extra={"error": str(e)})
             return False
 
     # ── cards ─────────────────────────────────────────────────
@@ -77,14 +77,14 @@ class MongoVocabularyRepository:
             self.occurrences.delete_many({"card_id": card.id, "_id": {"$nin": kept}})
             return True
         except PyMongoError as e:
-            logger.error("Failed to save vocabulary card", extra={"cardId": card.id, "error": str(e)})
+            logger.exception("Failed to save vocabulary card", extra={"cardId": card.id, "error": str(e)})
             return False
 
     def get(self, card_id: str) -> VocabularyCard | None:
         try:
             cards = self._find({"_id": card_id})
         except PyMongoError as e:
-            logger.error("Failed to get vocabulary card", extra={"cardId": card_id, "error": str(e)})
+            logger.exception("Failed to get vocabulary card", extra={"cardId": card_id, "error": str(e)})
             return None
         return cards[0] if cards else None
 
@@ -92,7 +92,7 @@ class MongoVocabularyRepository:
         try:
             doc = self.occurrences.find_one({"_id": occurrence_id}, {"card_id": 1})
         except PyMongoError as e:
-            logger.error("Failed to get occurrence", extra={"occurrenceId": occurrence_id, "error": str(e)})
+            logger.exception("Failed to get occurrence", extra={"occurrenceId": occurrence_id, "error": str(e)})
             return None
         return self.get(doc["card_id"]) if doc else None
 
@@ -100,7 +100,7 @@ class MongoVocabularyRepository:
         try:
             return self._find({"user_id": user_id, "language": language, "lemma": lemma})
         except PyMongoError as e:
-            logger.error("Failed to find vocabulary cards", extra={"lemma": lemma, "error": str(e)})
+            logger.exception("Failed to find vocabulary cards", extra={"lemma": lemma, "error": str(e)})
             return []
 
     def delete(self, card_id: str) -> bool:
@@ -113,7 +113,7 @@ class MongoVocabularyRepository:
             logger.info("Vocabulary card deleted", extra={"cardId": card_id})
             return True
         except PyMongoError as e:
-            logger.error("Failed to delete vocabulary card", extra={"cardId": card_id, "error": str(e)})
+            logger.exception("Failed to delete vocabulary card", extra={"cardId": card_id, "error": str(e)})
             return False
 
     # ── queries ───────────────────────────────────────────────
@@ -135,7 +135,7 @@ class MongoVocabularyRepository:
                 match["_id"] = {"$in": card_ids}
             return self._find(match, skip=skip, limit=limit)
         except PyMongoError as e:
-            logger.error("Failed to find vocabulary cards", extra={"userId": user_id, "error": str(e)})
+            logger.exception("Failed to find vocabulary cards", extra={"userId": user_id, "error": str(e)})
             return []
 
     def find_lemmas(
@@ -172,7 +172,7 @@ class MongoVocabularyRepository:
         try:
             return [doc["_id"] for doc in self.cards.aggregate(pipeline)]
         except PyMongoError as e:
-            logger.error("Failed to find lemmas", extra={"userId": user_id, "error": str(e)})
+            logger.exception("Failed to find lemmas", extra={"userId": user_id, "error": str(e)})
             return []
 
     def _find(self, match: dict, skip: int = 0, limit: int = 0) -> list[VocabularyCard]:
