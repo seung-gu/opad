@@ -147,6 +147,7 @@ class VocabularyCard(Entity):
         """Whether the entry is this card's: the same part of speech and the same first sense.
 
         The dictionary gives an entry no id, so its first sense tells it from the other entries.
+        If the dictionary rewords that sense, the next save makes a new card for the same entry.
         An entry the LLM wrote has only the one meaning it wrote, in other words each time, so
         two of those are the same card when the part of speech is.
         """

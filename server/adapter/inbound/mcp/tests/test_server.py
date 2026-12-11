@@ -67,9 +67,11 @@ def test_get_guide_for_each_stage(server):
     review = _call(server, "get_guide", {"stage": "review", "language": "German", "level": "B1"})
 
     assert rewrite == GUIDE.text("rewrite", "German", "B1", "300")
-    assert "CEFR level B1" in rewrite and "about 300 words" in rewrite
+    assert "CEFR level B1" in rewrite
+    assert "about 300 words" in rewrite
     assert review == GUIDE.text("review", "German", "B1")
-    assert "Fix grammar errors" in review and "about" not in review
+    assert "Fix grammar errors" in review
+    assert "about" not in review
     find = _call(server, "get_guide", {"stage": "find", "language": "German"})
     assert find == GUIDE.text("find", "German")
     assert "Write search queries in German." in find

@@ -493,7 +493,7 @@ All MongoDB adapters follow the same pattern:
 - `stats.py`: `get_database_stats(db)` and `get_vocabulary_stats(db)` for the `/stats` endpoint
 - `connection.py`: MongoDB client singleton (`get_mongodb_client()`, `DATABASE_NAME`)
 
-#### External Service Adapters (`server/adapter/outbound/{free_dictionary,litellm,serper_news,stanza,redis_job_queue}.py`, `server/adapter/outbound/crew/`)
+#### External Service Adapters (`server/adapter/outbound/{litellm,serper_news,stanza,redis_job_queue}.py`, `server/adapter/outbound/free_dictionary/`, `server/adapter/outbound/crew/`)
 
 Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP processing, job queue operations, and article generation. These implement the `DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`, and `ArticleGeneratorPort` protocols respectively.
 

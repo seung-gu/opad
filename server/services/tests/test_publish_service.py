@@ -42,7 +42,7 @@ def test_a_rejected_article_is_not_saved_and_says_what_to_fix():
     with pytest.raises(ArticleRejectedError) as error:
         PublishService(repo).publish_new("u1", "Ein **fetter** Text.", "German", SOURCE)
 
-    assert error.value.issues == ["The text uses bold (**word**). Write the body as plain text."]
+    assert error.value.issues == ("The text uses bold (**word**). Write the body as plain text.",)
     assert repo.store == {}
 
 

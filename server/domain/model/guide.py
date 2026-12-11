@@ -23,8 +23,8 @@ Severity = Literal["issue", "warning"]
 class CheckResult(ValueObject):
     """What a check found. issues send the text back to its writer; warnings are only reported."""
 
-    issues: list[str] = []
-    warnings: list[str] = []
+    issues: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:

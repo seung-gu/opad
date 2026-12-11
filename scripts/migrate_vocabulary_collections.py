@@ -41,6 +41,7 @@ from adapter.outbound.free_dictionary.client import (
     FREE_DICTIONARY_API_BASE_URL,
     FreeDictionaryAdapter,
 )
+from adapter.outbound.free_dictionary.dto import ApiResponse, to_word
 from adapter.outbound.mongodb.connection import DATABASE_NAME, OCCURRENCES_COLLECTION_NAME, get_mongodb_client
 from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from domain.model.language import get_language
@@ -76,9 +77,10 @@ async def fetch_words(pairs: set[tuple[str, str]]) -> dict[tuple[str, str], Word
 
 
 async def not_in_dictionary(lemma: str, language: str) -> bool:
-    """Whether the dictionary really does not have the word: a 404, or no entries. Not a 429, 5xx or timeout.
+    """Whether the dictionary really does not have the word: a 404, or a 200 with no entry that has a
+    sense. Not a 429, a 5xx, a timeout or a response that does not read.
 
-    The adapter returns None for every failure, so the status code is checked here once more, at the
+    The adapter returns None for every failure, so the response is checked here once more, at the
     same URL the adapter builds.
     """
     lang = get_language(language)
@@ -90,7 +92,15 @@ async def not_in_dictionary(lemma: str, language: str) -> bool:
             response = await client.get(url)
     except httpx.HTTPError:
         return False
-    return response.status_code in (200, 404)
+    if response.status_code == 404:
+        return True
+    if response.status_code != 200:
+        return False
+    try:
+        word = to_word(ApiResponse.model_validate(response.json()), lemma, lang)
+    except ValueError:  # not JSON, or not the dictionary's shape
+        return False
+    return not word.entries
 
 
 def find_meaning(found: Word | None, definition: str) -> tuple[Entry, str] | None:

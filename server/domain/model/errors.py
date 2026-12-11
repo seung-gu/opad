@@ -28,7 +28,7 @@ class ValidationError(DomainError):
 class ArticleRejectedError(ValidationError):
     """An article to publish breaks the rules every saved article keeps. Nothing was saved."""
 
-    def __init__(self, issues: list[str]):
+    def __init__(self, issues: tuple[str, ...]):
         self.issues = issues
         super().__init__("Article rejected: " + "; ".join(issues))
 
