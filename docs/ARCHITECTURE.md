@@ -225,10 +225,10 @@ Queue: opad:jobs (List)
   - 중복 체크 (24시간 내 동일 입력 파라미터)
   - Article 조회 및 리스트
 
-- **Vocabulary 저장** (`vocabularies` 컬렉션)
-  - 단어, lemma, 정의, 문장 컨텍스트 저장
-  - `related_words` 배열 포함 (분리 동사 등 복잡한 언어 구조 지원)
-  - Article별로 그룹화하여 관리
+- **Vocabulary 저장** (`vocabulary_cards`, `vocabulary_occurrences` 컬렉션)
+  - `vocabulary_cards`: 단어장 카드 한 장 = 사전의 entry 하나 (품사, 성, 발음, 변화형, sense와 subsense 전부), level, 출처(`origin`). 사용자·언어·lemma·품사·첫 sense 정의마다 하나
+  - `vocabulary_occurrences`: 단어가 나온 곳 하나. `card_id`, 어느 글의 어느 문장, 문장에 나온 형태(`form`), 이 문장에서의 뜻(`meaning`), `related_words`, `span_id`
+  - 단어장 목록은 카드마다 나온 곳을 붙여 보여 준다 (나온 횟수, lemma 순). 옛 `vocabularies`는 `scripts/migrate_vocabulary_collections.py`로 옮겨 적는다
 
 - **Token Usage 추적** (`token_usage` 컬렉션)
   - LLM API 호출 시 토큰 사용량 및 비용 추적
@@ -322,7 +322,7 @@ API Service (FastAPI :8001)        Worker Service
 
 Domain
   Article (+ SourceInfo, GenerationResult) / ArticleInputs / Articles / Guide (+ Rule, CheckResult)
-  JobContext / CEFRLevel / LLMCallResult / TokenUsage / Vocabulary / Errors
+  JobContext / CEFRLevel / LLMCallResult / TokenUsage / VocabularyCard / Word / Errors
 
 Outbound Ports (Protocol)
   LLMPort / DictionaryPort / NLPPort / JobQueuePort / ArticleGeneratorPort
@@ -355,12 +355,12 @@ Rich Domain Model with factory (`create()`), state transitions (`complete()`, `f
 - **`ArticleStatus`** — Enum (`RUNNING`, `COMPLETED`, `FAILED`, `DELETED`). Extends `str` for JSON serialization.
 - **`ArticleInputs`** — Frozen value object holding generation parameters (`language`, `level`, `length`, `topic`, `start`). `start` is the step the article starts at (`find`, `rewrite` or `publish`), `find` by default. Only `language` is required, since an article that starts at `rewrite` or `publish` has no topic.
 - **`SourceInfo`** — Frozen value object (pydantic `BaseModel`) for where an article came from. `credit()` builds the line put above a published article, e.g. `[SWR](https://...) · 25. November 2026 · Anna Weber`, leaving out what is not known.
-- **`GenerationResult`** — Framework-agnostic DTO returned by `ArticleGeneratorPort`, decoupling CrewAI output from domain. `agent_usage` is typed as `list[tuple[str, LLMCallResult]]` -- the CrewAI adapter converts raw framework data to domain objects (including cost calculation via `litellm.cost_per_token()`) before returning.
-- **`Articles`** — Collection wrapper for paginated results (replaces raw `tuple[list, int]`).
+- **`GenerationResult`** — Value object returned by `ArticleGeneratorPort`: the text, its news source, and each agent's LLM usage, decoupling CrewAI output from domain. `agent_usage` is typed as `tuple[tuple[str, LLMCallResult], ...]` -- the CrewAI adapter converts raw framework data to domain objects (including cost calculation via `litellm.cost_per_token()`) before returning.
+- **`Articles`** — Value object returned by `ArticleRepository.find_many()`: a page of articles (`items`) and how many match in all (`total`) (replaces raw `tuple[list, int]`).
 
 #### JobContext (`domain/model/job.py`)
 
-Typed container for job queue data, replacing raw dict passing. `from_dict()` validates and converts queue data once at dequeue time (a missing `level` is read as no level). Provides `log_extra` property for structured logging.
+Value object for job queue data, replacing raw dict passing: what the job asks for, read once when it is dequeued. The job's state (status, progress) is in Redis, changed through `JobQueuePort.update_status()`. `from_dict()` validates and converts queue data once at dequeue time (a missing `level` is read as no level). Provides `log_extra` property for structured logging.
 
 The same module defines `JobStatus = Literal["queued", "running", "completed", "failed"]`, the values `JobQueuePort.update_status()` accepts. `JobResponse.status` in the API stays `str`, because it returns whatever Redis holds.
 
@@ -370,16 +370,26 @@ Standard user entity with `id`, `name`, `email`, authentication fields (`passwor
 
 #### Vocabulary (`domain/model/vocabulary.py`)
 
-- **`Vocabulary`** — Rich Domain Model with factory (`create()`), ownership verification (`check_ownership()`), and identity tracking (`IDENTITY_FIELDS`). `create()` factory generates UUIDs and sets timestamps. `check_ownership()` raises `PermissionDeniedError` on mismatch.
-- **`GrammaticalInfo`** — Groups optional grammatical metadata (`pos`, `gender`, `phonetics`, `conjugations`, `examples`). No `level` -- level is on `Vocabulary`/`LookupResult`.
-- **`SenseResult`** — Holds definition and examples selected from dictionary entries.
-- **`LookupResult`** — Frozen value object returned by `DictionaryService.lookup()`. Combines lemma, definition, related_words, level, and `GrammaticalInfo`.
-- **`VocabularyCount`** — Composite model combining a vocabulary entry with its aggregated count and article IDs.
+Domain models inherit `ValueObject` or `Entity` (`domain/model/base.py`). A value is frozen and equal by its fields; an entity is mutable and equal by its `id`. Both mark defaulted fields required in the response schema, since they are always sent.
+
+The word, as the dictionary has it (values; list fields are tuples):
+- **`Word`** — `language`, `lemma`, `entries`, `origin`. A word spelled the same can have several entries (Bank: plural Bänke or Banken; See: der or die), each with its own grammar.
+- **`Entry`** — `pos`, `genders` (the language's `Gender`s; a noun can take more than one, e.g. der/die/das Joghurt), `phonetics`, `forms` (`Form(name, text)`, names from the language's `forms`), `senses`.
+- **`Sense`** — `definition`, `examples`, `subsenses`. **`Subsense`** — `definition`, `examples`.
+- **`Origin`** — `source` (`api`: the dictionary, Wiktionary, CC BY-SA; `llm`: written by the LLM because the dictionary had nothing), `pending` (to be looked up again), `url`, `license`, `license_url`. The web shows the source wherever the dictionary's text is shown.
+
+The learner's vocabulary (aggregate; one repository):
+- **`VocabularyCard`** — entity: one entry of a word in a learner's vocabulary. `user_id`, `language`, `lemma`, `entry`, `level` (when first saved), `origin`, `occurrences` (newest first). `matches(entry, origin)`: same `pos` and same first sense definition (the dictionary gives entries no id). Two entries the LLM wrote match on `pos` alone, since the LLM writes the meaning in other words each time. `add(occurrence)`: the same meaning from the same article replaces the one saved before, keeping its id; on a card the LLM wrote, any occurrence from the same article (`find_occurrence`). `remove(occurrence_id)`, `check_ownership()` (raises `PermissionDeniedError`), `count`.
+- **`Occurrence`** — entity: a place the word occurred. `article_id`, `form` (as written in the sentence), `sentence`, `meaning` (the sense or subsense definition picked for this sentence), `related_words`, `span_id`, `created_at`.
+
+What a lookup returns (values, next to `Word`; `DictionaryServicePort.lookup()` returns a `WordLookup`):
+- **`MeaningIndex`** — `entry`, `sense`, `subsense` (or `None`): the LLM's answer "1.0.2".
+- **`WordLookup`** — `word` (the whole `Word`), `index`, `related_words`, `level`; `entry` and `meaning` properties. It checks the index is inside the word, since the web sends it back to save the word. The search returns it as is and saving takes it back, so saving does not call the dictionary again.
 
 #### Language (`domain/model/language.py`)
 
-- **`Language`** — Frozen value object (`@dataclass(frozen=True)`) encapsulating language-specific metadata: `name`, `code` (ISO 639-1), `gender_articles` (immutable `MappingProxyType`), `reflexive_prefixes`, and `reflexive_suffixes`. Provides `strip_reflexive(word)` to remove reflexive pronouns before dictionary API lookup.
-- **Pre-defined instances** — `GERMAN`, `ENGLISH`, `FRENCH`, `SPANISH`, `ITALIAN`, `KOREAN`, each configured with language-specific gender articles and reflexive patterns.
+- **`Language`** — value object encapsulating language-specific metadata: `name`, `code` (ISO 639-1), `genders` (`Gender(name, article)`, e.g. masculine/der), `forms` (the word forms shown, in order, e.g. present, past, participle, auxiliary, genitive, plural), `reflexive_prefixes`, and `reflexive_suffixes`. `gender(name_or_article)` finds a gender by name ("masculine") or article ("der"). Provides `strip_reflexive(word)` to remove reflexive pronouns before dictionary API lookup. How the dictionary writes a gender in its tags ("männlich", "féminin") is the dictionary adapter's concern.
+- **Pre-defined instances** — `GERMAN`, `ENGLISH`, `FRENCH`, `SPANISH`, `ITALIAN`, `KOREAN`, each configured with its genders, word forms and reflexive patterns.
 - **`LANGUAGES`** — Registry dict (`{name: Language}`) for lookup. **`get_language(name)`** returns a `Language` or `None`.
 
 #### Token Usage (`domain/model/token_usage.py`)
@@ -411,7 +421,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 | `ArticleRejectedError` | 400 | An article to publish failed the publish checks; carries `issues` |
 | `EnqueueError` | 503 | Redis queue failure during article submission |
 
-Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `Vocabulary.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
+Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `VocabularyCard.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
 
 #### HTTP Error Responses (`adapter/inbound/api/error.py`)
 
@@ -430,11 +440,11 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `ArticleSubmissionServicePort` | `port/inbound/article_submission.py` | `ArticleSubmissionService(repo, job_queue)` | `submit_generation(inputs, user_id, force=False) -> Article` |
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
 | `AuthServicePort` | `port/inbound/auth.py` | `AuthService(repo)` | `register(email, password, name)`, `authenticate(email, password)` |
-| `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> LookupResult` |
+| `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> WordLookup` |
 | `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
-| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `find_known_words(user_id, language, level) -> list[str]` |
+| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> VocabularyCard`, `find_cards(user_id, language=None, article_id=None, skip=0, limit=100)`, `delete(user_id, card_id)`, `remove_occurrence(user_id, occurrence_id)`, `find_known_words(user_id, language, level) -> list[str]` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -444,7 +454,7 @@ Ports and repositories go into the constructor, so the methods take only request
 
 | Port | File | Purpose | Key Methods |
 |------|------|---------|-------------|
-| `DictionaryPort` | `port/outbound/dictionary.py` | Dictionary API integration. Encapsulates entry-structure knowledge so the service layer only deals with domain types. | `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` |
+| `DictionaryPort` | `port/outbound/dictionary.py` | Dictionary API integration. Returns the domain `Word`, so the service layer never sees the API's shape. | `fetch(lemma, language) -> Word \| None` |
 | `LLMPort` | `port/outbound/llm.py` | Provider-agnostic LLM calls with token tracking. Also defines port-level exceptions (`LLMTimeoutError`, `LLMRateLimitError`, `LLMAuthError`). | `call(messages, model, timeout) -> (str, LLMCallResult)`, `estimate_cost()` |
 | `NLPPort` | `port/outbound/nlp.py` | Linguistic analysis (e.g., Stanza). Returns dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts`. | `extract(word, sentence) -> dict | None` |
 | `JobQueuePort` | `port/outbound/job_queue.py` | Job queue operations. API uses `enqueue()`, `get_status()`, `get_stats()`. Worker uses `dequeue()`, `update_status()`. | `enqueue()`, `dequeue()`, `get_status()`, `update_status()`, `get_stats()`, `ping()` |
@@ -456,10 +466,10 @@ Ports and repositories go into the constructor, so the methods take only request
 |------|------|---------|-------------|
 | `ArticleRepository` | `port/outbound/repository/article.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
 | `UserRepository` | `port/outbound/repository/user.py` | User CRUD + login tracking. | `create()`, `get_by_email()`, `get_by_id()`, `update_last_login()` |
-| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Vocabulary entry CRUD + aggregate queries. | `save()`, `find_duplicate()`, `get_by_id()`, `find()`, `update_span_id()`, `delete()`, `count_by_lemma()`, `find_lemmas()` |
+| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Vocabulary cards, each saved and loaded whole with its occurrences, + aggregate queries. | `save()`, `get()`, `get_by_occurrence()`, `find_by_lemma()`, `delete()`, `find_cards()`, `find_lemmas()` |
 | `TokenUsageRepository` | `port/outbound/repository/token_usage.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
 
-`MongoVocabularyRepository` satisfies `VocabularyRepository` via duck typing. The API injects `VocabularyRepository` for both CRUD and aggregate queries. The Worker uses `VocabularyRepository.find_lemmas()` for vocabulary-aware article generation.
+`MongoVocabularyRepository` satisfies `VocabularyRepository` via duck typing. The API routes go through `VocabularyService`; the Worker uses `VocabularyService.find_known_words()` (backed by `find_lemmas()`) for vocabulary-aware article generation.
 
 ### Adapters
 
@@ -475,7 +485,7 @@ All MongoDB adapters follow the same pattern:
 |---------|------|------------|-------------|
 | `MongoArticleRepository` | `article_repository.py` | `articles` | `Article` |
 | `MongoUserRepository` | `user_repository.py` | `users` | `User` |
-| `MongoVocabularyRepository` | `vocabulary_repository.py` | `vocabularies` | `Vocabulary` |
+| `MongoVocabularyRepository` | `vocabulary_repository.py` | `vocabulary_cards`, `vocabulary_occurrences` | `VocabularyCard` (with its `Occurrence`s) |
 | `MongoTokenUsageRepository` | `token_usage_repository.py` | `token_usage` | `TokenUsage` |
 
 **Shared utilities in `adapter/outbound/mongodb/`:**
@@ -483,25 +493,21 @@ All MongoDB adapters follow the same pattern:
 - `stats.py`: `get_database_stats(db)` and `get_vocabulary_stats(db)` for the `/stats` endpoint
 - `connection.py`: MongoDB client singleton (`get_mongodb_client()`, `DATABASE_NAME`)
 
-#### External Service Adapters (`server/adapter/outbound/{free_dictionary,litellm,serper_news,stanza,redis_job_queue}.py`, `server/adapter/outbound/crew/`)
+#### External Service Adapters (`server/adapter/outbound/{litellm,serper_news,stanza,redis_job_queue}.py`, `server/adapter/outbound/free_dictionary/`, `server/adapter/outbound/crew/`)
 
 Adapters for outbound API calls (dictionary lookups, LLM calls), local NLP processing, job queue operations, and article generation. These implement the `DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`, and `ArticleGeneratorPort` protocols respectively.
 
 | Adapter | File | Port | External Service |
 |---------|------|------|------------------|
-| `FreeDictionaryAdapter` | `adapter/outbound/free_dictionary.py` | `DictionaryPort` | Free Dictionary API |
+| `FreeDictionaryAdapter` | `adapter/outbound/free_dictionary/client.py` | `DictionaryPort` | Free Dictionary API |
 | `LiteLLMAdapter` | `adapter/outbound/litellm.py` | `LLMPort` | LLM providers via LiteLLM |
 | `StanzaAdapter` | `adapter/outbound/stanza.py` | `NLPPort` | Stanza NLP (local) |
 | `RedisJobQueueAdapter` | `adapter/outbound/redis_job_queue.py` | `JobQueuePort` | Redis (queue + status) |
 | `CrewAIArticleGenerator` | `adapter/outbound/crew/article_generator.py` | `ArticleGeneratorPort` | CrewAI pipeline |
 
-**FreeDictionaryAdapter** (`adapter/outbound/free_dictionary.py`):
-- Implements all `DictionaryPort` methods: `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()`
-- `fetch()`: Fetches raw dictionary entries from the Free Dictionary API with reflexive pronoun stripping, retry logic (3 attempts with exponential backoff), and error handling
-- `build_sense_listing()`: Formats entries into a numbered listing for LLM sense selection
-- `get_sense()`: Extracts definition and examples for the selected entry/sense/subsense by label (e.g., `"0.1.2"`)
-- `extract_grammar()`: Extracts POS, phonetics, forms, and gender from entries
-- Returns `list[dict] | None` from `fetch()` (raw entries, not DTOs)
+**FreeDictionaryAdapter** (`adapter/outbound/free_dictionary/`: `client.py` the adapter, `dto.py` the response DTOs and their conversion to `Word`):
+- Implements `DictionaryPort.fetch(lemma, language) -> Word | None` with reflexive pronoun stripping, retry logic (3 attempts with exponential backoff), and error handling
+- Reads the response into `ApiResponse` (only the fields we read: entries, source and license) and turns it into the domain `Word` (`to_word`): genders from the senses' tags (the dictionary has no gender field; it tags senses in English, e.g. `masculine`, for every language), mapped per language to the language's genders and kept in the language's order, IPA phonetics (English), the language's forms, at most 3 examples per sense, `Origin` from the response's source. Entries without a sense are left out
 
 **LiteLLMAdapter** (`adapter/outbound/litellm.py`):
 - Implements `LLMPort.call()` and `estimate_cost()` using LiteLLM's `acompletion()` and `cost_per_token()`
@@ -554,7 +560,7 @@ In-memory adapters for unit testing. No external dependencies required.
 | `FakeJobQueueAdapter` | `job_queue.py` | `JobQueuePort` |
 | `FakeArticleGenerator` | `article_generator.py` | `ArticleGeneratorPort` |
 
-**FakeDictionaryAdapter**: Returns preconfigured `entries` list. Implements all `DictionaryPort` methods (`fetch`, `build_sense_listing`, `get_sense`, `extract_grammar`). Records `last_word` and `last_language` for assertion.
+**FakeDictionaryAdapter**: Returns a preconfigured `Word` (or `None`) from `fetch`. Records `last_lemma` and `last_language` for assertion.
 
 **FakeLLMAdapter**: Returns preconfigured `response` string and `LLMCallResult`. Records all calls in `self.calls` list for assertion.
 
@@ -591,15 +597,13 @@ Factory functions are injected into route handlers via `Depends()`. A private `_
 | `get_dictionary_service()` | `DictionaryServicePort` (calls `build_dictionary_service(_get_db())`) | `dictionary.py` (search) |
 | `get_article_submission_service()` | `ArticleSubmissionServicePort` (calls `build_article_submission_service(_get_db())`) | `articles.py` (generate) |
 | `get_publish_service()` | `PublishServicePort` (calls `build_publish_service(_get_db())`) | `articles.py` (publish) |
+| `get_vocabulary_service()` | `VocabularyServicePort` (calls `build_vocabulary_service(_get_db())`) | `vocabulary.py`, `articles.py` (vocabularies) |
 | `get_article_repo()` | `ArticleRepository` (`MongoArticleRepository`) | `articles.py` (list, get, content, vocabularies, delete), `usage.py` |
 | `get_user_repo()` | `UserRepository` (`MongoUserRepository`) | `security.py` (current user lookup) |
 | `get_token_usage_repo()` | `TokenUsageRepository` (`MongoTokenUsageRepository`) | `usage.py` |
-| `get_vocab_repo()` | `VocabularyRepository` (`MongoVocabularyRepository`) | `vocabulary.py`, `articles.py` (vocabularies) |
 | `get_job_queue()` | `JobQueuePort` (`RedisJobQueueAdapter`) | `jobs.py`, `stats.py`, `health.py` |
 
 The service getters build their service on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
-
-Note: `get_vocab_repo()` returns `MongoVocabularyRepository`, which satisfies `VocabularyRepository` via duck typing.
 
 #### Worker (`server/bootstrap/worker.py`, `server/adapter/inbound/worker/main.py`)
 
@@ -740,61 +744,47 @@ Token usage records are created via the `TokenUsage.from_llm_result()` domain fa
 The route handler injects `DictionaryServicePort` via `Depends(get_dictionary_service)` and calls `dictionary.lookup()`. The service already holds `DictionaryPort`, `LLMPort`, `NLPPort`, and `TokenUsageRepository` from `build_dictionary_service()`, so the route passes only request data. Token usage tracking is handled internally by the service:
 
 ```python
-@router.post("/search", response_model=SearchResponse)
+@router.post("/search", response_model=WordLookup)
 async def search_word(
     request: SearchRequest,
     current_user: Annotated[UserResponse, Depends(get_current_user_required)],
     dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
-    result = await dictionary.lookup(
+    return await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
         user_id=current_user.id,
         article_id=request.article_id,
     )
-
-    return SearchResponse(
-        lemma=result.lemma,
-        definition=result.definition,
-        related_words=result.related_words,
-        pos=result.grammar.pos,
-        gender=result.grammar.gender,
-        phonetics=result.grammar.phonetics,
-        conjugations=result.grammar.conjugations,
-        level=result.level,
-        examples=result.grammar.examples,
-    )
 ```
 
-Note: `DictionaryService.lookup()` returns a `LookupResult` domain object (not a tuple). Token usage is tracked per LLM call internally by the service using `TokenUsage.from_llm_result()` (domain factory) and `TokenUsageRepository.save()` directly.
+Note: the response is the `WordLookup` as it is: the whole word with all its entries, the index of the meaning picked for the sentence, `related_words` and `level`. The web keeps it per sentence and sends it back to save the word. Token usage is tracked per LLM call internally by the service using `TokenUsage.from_llm_result()` (domain factory) and `TokenUsageRepository.save()` directly.
 
 #### Vocabulary API (`server/adapter/inbound/api/routes/vocabulary.py`)
 
-Vocabulary CRUD endpoints are in a separate router from dictionary search. The route uses `Vocabulary.create()` (domain factory) for construction and `vocab.check_ownership()` (domain method) for authorization, then delegates persistence to the injected `VocabularyRepository`. This follows the same pattern as other routes (`r_jobs`, `r_usage`, `r_health`) -- route to port directly, no service layer:
+Vocabulary endpoints are in a separate router from dictionary search. The routes call `VocabularyService`, which keeps the save rules (find the user's card whose entry `matches` the looked-up entry or start one, then `card.add(occurrence)`) and the ownership check on delete. Responses are the card as it is, without `user_id`:
 
 ```python
 router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 
-@router.post("/vocabulary", response_model=VocabularyResponse)
-async def add_vocabulary(
-    request: VocabularyRequest,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
-    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
-): ...
+@router.post("/vocabulary", response_model=VocabularyCardResponse)
+async def add_vocabulary(request: VocabularyRequest, ...): ...
+    # request: lookup (the search response as it came), article_id, form, sentence, span_id
+    # returns the card, this occurrence first
 
-@router.get("/vocabularies", response_model=list[VocabularyCountResponse])
-async def get_vocabularies_list(
-    ...,
-    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
-): ...
+@router.get("/vocabularies", response_model=list[VocabularyCardResponse])
+async def get_vocabularies_list(...): ...  # cards, most occurrences first
 
-@router.delete("/vocabularies/{vocabulary_id}")
-async def delete_vocabulary_word(
-    ...,
-    repo: Annotated[VocabularyRepository, Depends(get_vocab_repo)],
-): ...
+@router.delete("/vocabularies/{card_id}")
+async def delete_vocabulary_card(...): ...  # the card and all its occurrences
+
+@router.delete("/occurrences/{occurrence_id}")
+async def delete_occurrence(...): ...  # one occurrence; a card left with none is deleted
+# NotFoundError -> 404, PermissionDeniedError -> 403, DomainError (store failed) -> 500
 ```
+
+`GET /articles/{article_id}/vocabularies` returns the cards that occurred in that article, each with all its occurrences; the web keeps the ones from the article.
 
 #### Token Usage API Endpoints (`server/adapter/inbound/api/routes/usage.py`)
 
@@ -1053,121 +1043,78 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 
 #### 1. Dictionary API - Word Definition
 - **POST /dictionary/search**: Get word definition and lemma using hybrid LLM + Free Dictionary API (entry+sense+subsense selection via X.Y.Z format)
-- **Returns**: lemma, definition, related_words, pos, gender, phonetics, conjugations, level, examples
+- **Returns**: `WordLookup`: the whole `word` (all entries with pos, genders, phonetics, forms, senses and subsenses; `origin`), the `index` of the meaning picked for the sentence, `related_words`, `level`
 - **Auth**: Required (JWT) to prevent API abuse
 
 #### 2. Vocabulary Storage
-- **POST /dictionary/vocabulary**: Add a word to user's vocabulary
-- **GET /dictionary/vocabularies**: Get aggregated vocabulary grouped by lemma with counts
-- **DELETE /dictionary/vocabularies/{id}**: Delete a vocabulary word
+- **POST /dictionary/vocabulary**: Save a looked-up word. The request carries the `lookup` from the search response, `article_id`, the `form` clicked, `sentence`, `span_id`. Returns the card
+- **GET /dictionary/vocabularies**: Get the vocabulary cards, one per dictionary entry, each with its occurrences
+- **DELETE /dictionary/vocabularies/{card_id}**: Delete a card and all its occurrences
+- **DELETE /dictionary/occurrences/{occurrence_id}**: Delete one occurrence; a card left with none is deleted
 - **Auth**: All vocabulary operations require authentication and are user-specific
 
 #### 3. Article-Specific Vocabularies
-- **GET /articles/{article_id}/vocabularies**: Get all vocabularies for a specific article
-- **Response**: List of VocabularyResponse objects with word, lemma, definition, context, and metadata
+- **GET /articles/{article_id}/vocabularies**: Get the cards that occurred in a specific article, each with all its occurrences
 - **Auth**: Users can only access vocabularies from their own articles
 
 ### Data Model
 
-#### Vocabulary Collection (MongoDB)
+#### Vocabulary Collections (MongoDB)
+
 ```json
+// vocabulary_cards: one dictionary entry in a learner's vocabulary.
+// Unique on (user_id, language, lemma, entry.pos, definition)
 {
-  "_id": "ObjectId",
-  "article_id": "uuid",
+  "_id": "uuid",
   "user_id": "uuid",
-  "word": "string",              // Original word clicked
-  "lemma": "string",             // Dictionary form
-  "definition": "string",        // Word definition
-  "sentence": "string",          // Sentence context
-  "language": "string",
-  "related_words": ["string"],   // All forms in sentence (e.g., verbs with particles)
-  "span_id": "string",           // Span ID from markdown for linking
-  "created_at": "datetime",
-  "pos": "string",               // Part of speech (noun, verb, adjective, etc.)
-  "gender": "string",            // Grammatical gender (der/die/das for German, le/la for French, etc.)
-  "phonetics": "string",         // IPA pronunciation (e.g., /hʊnt/) - English only
-  "conjugations": {              // Verb conjugations or noun declensions (null if not applicable)
-    "present": "string",
-    "past": "string",
-    "participle": "string",
-    "auxiliary": "string",
-    "genitive": "string",
-    "plural": "string"
+  "language": "German",
+  "lemma": "Zug",
+  "entry": {
+    "pos": "noun",
+    "genders": [],                                         // e.g. [{"name": "masculine", "article": "der"}]; several for der/die/das Joghurt
+    "phonetics": null,                                     // IPA, English only
+    "forms": [{"name": "genitive", "text": "Zuges"}, {"name": "plural", "text": "Züge"}],
+    "senses": [
+      {
+        "definition": "procession (larger group moving together along a common route)",
+        "examples": ["string"],
+        "subsenses": [{"definition": "train (multiple vehicles ...)", "examples": ["string"]}]
+      }
+    ]
   },
-  "level": "string",             // CEFR level (A1, A2, B1, B2, C1, C2)
-  "examples": ["string"]         // Example sentences from dictionary
+  "definition": "procession (...)",   // the first sense's definition, for the unique index
+  "level": "B1",                      // CEFR, when first saved
+  "origin": {
+    "source": "api",                  // api | llm
+    "pending": false,                 // true: to be looked up again
+    "url": "https://en.wiktionary.org/wiki/Zug",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
+  }
+}
+
+// vocabulary_occurrences: one place the word occurred.
+// Indexed by card_id and (user_id, article_id)
+{
+  "_id": "uuid",
+  "card_id": "uuid",
+  "user_id": "uuid",
+  "article_id": "uuid",
+  "form": "Zug",                      // as written in the sentence
+  "sentence": "Der Zug fährt ab.",
+  "meaning": "train (multiple vehicles ...)",   // the sense or subsense picked for this sentence
+  "related_words": ["Zug"],           // all parts in the sentence (e.g. separable verbs)
+  "span_id": "string",
+  "created_at": "datetime"
 }
 ```
 
-**Grammatical Metadata Fields:**
-- `pos`: Part of speech classification (noun, verb, adjective, adverb, preposition, etc.)
-- `gender`: Grammatical gender for nouns in gendered languages (German: der/die/das, French: le/la, Spanish: el/la). Null for non-gendered languages.
-- `phonetics`: IPA pronunciation from Free Dictionary API. Only populated for English language lookups due to API accuracy.
-- `conjugations`: Verb conjugation forms (present, past, participle, auxiliary) or noun declensions (genitive, plural). Null for other parts of speech.
-- `level`: CEFR difficulty level (A1-C2) for vocabulary tracking and adaptive learning.
-- `examples`: Example sentences from Free Dictionary API showing word usage in context.
-
-#### GrammaticalInfo Domain Model (`server/domain/model/vocabulary.py`)
-
-The `GrammaticalInfo` dataclass holds optional grammatical metadata for vocabulary entries:
-
-```python
-@dataclass
-class GrammaticalInfo:
-    pos: str | None = None
-    gender: str | None = None
-    phonetics: str | None = None
-    conjugations: dict | None = None
-    examples: list[str] | None = None
-```
-
-Note: `level` (CEFR) is a top-level field on `Vocabulary` and `LookupResult`, not part of `GrammaticalInfo`.
-
-**Usage (via domain factory + repository)**:
-```python
-from domain.model.vocabulary import Vocabulary, GrammaticalInfo
-
-grammar = GrammaticalInfo(
-    pos='noun',
-    gender='der',
-    phonetics='/hʊnt/',
-    conjugations={'genitive': 'Hundes', 'plural': 'Hunde'},
-    examples=['Der Hund bellt.', 'Ich habe einen Hund.'],
-)
-
-vocab = Vocabulary.create(
-    article_id=article_id,
-    word='Hunde',
-    lemma='Hund',
-    definition='dog',
-    sentence='Die Hunde spielen im Park.',
-    language='German',
-    user_id=user_id,
-    level='A1',
-    grammar=grammar,
-)
-repo.save(vocab)
-```
-
-#### VocabularyCount Model (Aggregated Response)
-- Groups vocabularies by lemma
-- Returns count of how many times a lemma appears across articles
-- Includes most recent definition and example sentence
-- Lists all article_ids where lemma appears
-- Includes grammatical metadata (pos, gender, conjugations, level) from most recent entry
-
-#### API Model Enhancements
-
-**Conjugations.__bool__()** (`server/adapter/inbound/api/models/vocabulary.py:22-27`):
-- Enables truthiness checking: `if conjugations:` returns False when all fields (present, past, perfect) are None
-- Simplifies validation logic by treating empty Conjugations as falsy
-- Backend can check conjugation presence without explicit null checks
-
-**VocabularyRequest.field_validator** (`server/adapter/inbound/api/models/vocabulary.py:77-87`):
-- Automatic conversion from Conjugations model to dict before database storage
-- Returns None if conjugations object is empty (using `__bool__` check)
-- Handles both dict and Conjugations input types
-- Prevents storing empty conjugation objects in MongoDB
+- A card is one entry of the dictionary, because grammar belongs to an entry: Bank (bench, plural Bänke) and Bank (bank, plural Banken) are two cards.
+- A card is created only when saved. The LLM may pick a subsense; it stays in the card's entry, and the pick is kept on the occurrence as `meaning`.
+- Saving the same meaning from the same article again replaces that occurrence (new sentence and `span_id`, same id).
+- A word the LLM wrote (not in the dictionary) gets one card per part of speech: the LLM writes its meaning in other words each time, so the first sense cannot tell its cards apart. For the same reason such a card keeps one occurrence per article, and the popup shows the word as saved when that card has an occurrence from the article.
+- `origin.source`: `api` when the entry came from the Free Dictionary API (Wiktionary, CC BY-SA; the web shows Wiktionary, FreeDictionaryAPI.com and the license, as both ask), `llm` when the full-LLM fallback wrote it. `pending`: moved-over saves whose definition was not found in the dictionary, to be looked up again later.
+- `scripts/migrate_vocabulary_collections.py` moves the old one-collection `vocabularies` into these two. The old collection is only read and left as it is. It stops before writing anything when the dictionary fails for a reason other than 404 (its limit is 1,000 requests per hour per IP), and matches old definitions that the old popup cut off at the first `"`.
 
 ### Vocabulary-Aware Generation Flow
 1. User saves vocabulary words from articles (POST /dictionary/vocabulary)
@@ -1358,9 +1305,10 @@ opad/
 │   │       ├── article.py       # Article, ArticleInputs, ArticleStatus
 │   │       ├── cefr.py          # CEFRLevel (vocabulary level filtering)
 │   │       ├── job.py           # JobContext (one article being generated)
-│   │       ├── language.py      # Language VO (frozen dataclass: code, gender_articles, reflexive patterns, strip_reflexive())
+│   │       ├── base.py          # ValueObject, Entity
+│   │       ├── language.py      # Language VO (code, genders, forms, reflexive patterns, strip_reflexive())
 │   │       ├── user.py          # User
-│   │       ├── vocabulary.py    # Vocabulary, GrammaticalInfo, VocabularyCount, LookupResult, SenseResult
+│   │       ├── vocabulary.py    # Word, Entry, Sense, Subsense, Form, Origin, VocabularyCard, Occurrence
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
 │   │       ├── guide.py         # Guide, Rule, CheckResult (writing rules: guide text and checks)
 │   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError, ArticleRejectedError
@@ -1416,7 +1364,7 @@ opad/
 │   │       ├── mongodb/                # connection, Mongo*Repository, indexes, stats
 │   │       ├── redis_job_queue.py      # RedisJobQueueAdapter (JobQueuePort)
 │   │       ├── serper_news.py          # SerperNewsSource (NewsSource)
-│   │       ├── free_dictionary.py      # FreeDictionaryAdapter (DictionaryPort)
+│   │       ├── free_dictionary/        # client.py: FreeDictionaryAdapter (DictionaryPort), dto.py: response DTOs → Word
 │   │       ├── litellm.py              # LiteLLMAdapter (LLMPort)
 │   │       ├── stanza.py               # StanzaAdapter (NLPPort)
 │   │       ├── crew/                   # CrewAI (ArticleGeneratorPort, config/agents.yaml, config/tasks.yaml)
@@ -1551,28 +1499,26 @@ result, stats = await extract_lemma(word="hängt", sentence="...", language="Ger
 ```
 
 #### Step 2: Dictionary Fetch (`services/dictionary_service.py` via `DictionaryPort`)
-Fetches dictionary entries using the lemma from Step 1.
+Fetches the word using the lemma from Step 1.
 
-- `dictionary_service._perform_hybrid_lookup()` 에서 `DictionaryPort.fetch(word=lemma, language=language)` 호출
+- `dictionary_service._perform_hybrid_lookup()` 에서 `DictionaryPort.fetch(lemma=lemma, language=language)` 호출
 - `FreeDictionaryAdapter.fetch()` 가 Free Dictionary API에 HTTP 요청 (reflexive pronoun stripping, 3회 retry with exponential backoff)
-- 반환값: `list[dict] | None` -- 원본 API 엔트리 또는 `None` (404/timeout)
-- entries가 `None`이면 hybrid pipeline 중단, Full LLM Fallback으로 전환
+- 반환값: `Word | None` -- entry 전부를 담은 도메인 `Word` 또는 `None` (404/timeout/entry 없음)
+- `None`이면 hybrid pipeline 중단, Full LLM Fallback으로 전환
 
 #### Step 3: Sense Selection (`services/sense_selection.py`)
 Selects the best entry/sense/subsense from Free Dictionary API entries using LLM.
 
-- **`select_best_sense()`**: Given dictionary entries, selects the best sense matching the word usage in context. Uses `DictionaryPort.build_sense_listing()` to format entries and `DictionaryPort.get_sense()` to extract the selected sense.
-- **Trivial skip**: If `build_sense_listing()` returns `None` (single entry, single sense, no subsenses), skips LLM call entirely.
-- **X.Y.Z format**: LLM responds with entry.sense.subsense index (max_tokens=10).
-- **`SenseResult`**: Dataclass with `definition` and `examples` fields.
+- **`select_meaning()`**: Given the found `Word`, asks the LLM which entry/sense/subsense matches the word's use in the sentence. Returns `(MeaningIndex, LLMCallResult | None)`.
+- **One-meaning skip**: a word with one entry, one sense and no subsenses skips the LLM call.
+- **X.Y.Z format**: LLM responds with entry.sense.subsense index (max_tokens=10). `read_label()` reads it and moves numbers out of range into the word's range; no number gives 0.0.
 
 **사용 예시:**
 ```python
-sense, label, stats = await select_best_sense(
-    sentence="I saw the dog in the park.", word="saw",
-    entries=api_entries, dictionary=dictionary_port, llm=llm_port,
+index, stats = await select_meaning(
+    sentence="I saw the dog in the park.", word="saw", found=word, llm=llm_port,
 )
-# sense.definition = "past tense of see"
+WordLookup(word=word, index=index).meaning.definition  # "past tense of see"
 ```
 
 #### Full LLM Fallback (`services/dictionary_service.py`)
@@ -1584,15 +1530,15 @@ sense, label, stats = await select_best_sense(
 - Sense selection prompts는 `services/sense_selection.py`에 위치
 
 #### Language Value Object (`domain/model/language.py`)
-Frozen dataclass (immutable via `@dataclass(frozen=True)`) encapsulating language-specific metadata used across the domain. Replaces the former `utils/language_metadata.py` data module by co-locating data with behavior.
+Value object (`ValueObject`, frozen) encapsulating language-specific metadata used across the domain. Replaces the former `utils/language_metadata.py` data module by co-locating data with behavior.
 
-- **`Language`**: Value object with `name`, `code` (ISO 639-1), `gender_articles` (`MappingProxyType` for immutability), `reflexive_prefixes`, and `reflexive_suffixes`.
+- **`Language`**: Value object with `name`, `code` (ISO 639-1), `genders` (`Gender(name, article)`), `forms` (word forms shown, in order), `reflexive_prefixes`, and `reflexive_suffixes`. `gender(name_or_article)` finds a gender by name or article.
 - **`Language.strip_reflexive(word)`**: Strips reflexive pronouns before API lookup (e.g., `"sich gewöhnen"` -> `"gewöhnen"`, `"levantarse"` -> `"levantar"`). Previously lived in the Free Dictionary adapter; now a domain method on Language.
-- **Pre-defined instances**: `GERMAN`, `ENGLISH`, `FRENCH`, `SPANISH`, `ITALIAN`, `KOREAN` -- each configured with language-specific gender articles and reflexive patterns.
+- **Pre-defined instances**: `GERMAN`, `ENGLISH`, `FRENCH`, `SPANISH`, `ITALIAN`, `KOREAN` -- each configured with its genders, word forms and reflexive patterns.
 - **`LANGUAGES`**: Registry dict keyed by language name for lookup.
 - **`get_language(name)`**: Returns a `Language` instance by full name (e.g., `"German"`), or `None` for unsupported languages.
 
-**Note**: `PHONETICS_SUPPORTED` has been internalized as `_PHONETICS_SUPPORTED` in `adapter/outbound/free_dictionary.py` since it is API-specific (only the Free Dictionary adapter uses it). Gender extraction functions also remain in the adapter.
+**Note**: `PHONETICS_SUPPORTED` has been internalized as `_PHONETICS_SUPPORTED` in `adapter/outbound/free_dictionary/dto.py` since it is API-specific (only the Free Dictionary adapter uses it). Gender extraction also remains in the adapter: `_GENDER_TAGS` maps the dictionary's tags (`masculine`, `feminine`, `neuter`, the same English words for every language) to each language's own genders (`GERMAN.gender("der")`, ...), so it does not rely on our gender names being the dictionary's words. Every sense is read: not all carry the tag (Zug's first sense does not).
 
 ---
 
@@ -1617,10 +1563,9 @@ graph TB
         LLM --> DictAPI
 
         DictAPI --> |all entries| SenseSelect[Step 3: LLM Sense Selection<br/>X.Y.Z format, max_tokens=10]
-        SenseSelect --> Metadata[Step 3b: Extract Metadata<br/>from selected entry]
-        Metadata --> Merge[Step 4: Merge Results]
+        SenseSelect --> Merge[Step 4: WordLookup<br/>word + picked index]
 
-        Merge --> Response[SearchResponse]
+        Merge --> Response[WordLookup]
 
         Stanza -.-> |Stanza failure| LLM
         LLM -.-> |LLM failure| Fallback[Full LLM Fallback<br/>gpt-4.1-mini, max_tokens=2000]
@@ -1635,7 +1580,6 @@ graph TB
     style LLM fill:#10a37f
     style DictAPI fill:#ff9500
     style SenseSelect fill:#10a37f
-    style Metadata fill:#9c27b0
     style Merge fill:#9c27b0
     style Response fill:#13aa52
     style Fallback fill:#dc382d
@@ -1676,14 +1620,13 @@ sequenceDiagram
             Service->>LLM: X.Y.Z selection prompt (max_tokens=10)
             LLM-->>Service: Selected X.Y.Z (entry.sense.subsense)
         end
-        Note over Service: Step 3b: Extract metadata from selected entry
-        Note over Service: Step 4: Merge results
-        Service-->>Client: SearchResponse (source: hybrid)
+        Note over Service: Step 4: WordLookup(word, index, related_words, level)
+        Service-->>Client: WordLookup (origin.source: api)
     else API failure (404, timeout, no entries)
         Note over Service,LLM: Fallback: Full LLM prompt
         Service->>LLM: Full prompt (max_tokens=2000)
         LLM-->>Service: {lemma, definition, pos, gender, conjugations, level}
-        Service-->>Client: SearchResponse (source: llm)
+        Service-->>Client: WordLookup (origin.source: llm)
     end
 ```
 
@@ -1692,16 +1635,16 @@ sequenceDiagram
 | Module | File | Responsibility | Output |
 |--------|------|----------------|--------|
 | **Lemma Extraction** | `services/lemma_extraction.py` | Step 1: Extract lemma + related_words + CEFR level. German uses `NLPPort` (Stanza, ~51ms), others use LLM reduced prompt (~800ms). Accepts `LLMPort` and `NLPPort`. | `LemmaResult{"lemma", "related_words", "level"}` + `LLMCallResult` |
-| **Dictionary Fetch** | `services/dictionary_service.py` | Step 2: Fetch dictionary entries via `DictionaryPort.fetch(lemma, language)`. Returns `None` on 404/timeout, triggering full LLM fallback. | `list[dict] | None` |
-| **Sense Selection** | `services/sense_selection.py` | Step 3: Select best entry/sense/subsense from dictionary entries via LLM (X.Y.Z format, max_tokens=10). Uses `DictionaryPort.build_sense_listing()` and `DictionaryPort.get_sense()`. | `(SenseResult, label, LLMCallResult)` |
-| **Dictionary Port** | `port/outbound/dictionary.py` | Protocol: `fetch()`, `build_sense_listing()`, `get_sense()`, `extract_grammar()` -- encapsulates entry-structure knowledge | Raw entry dicts / `SenseResult` / `GrammaticalInfo` |
+| **Dictionary Fetch** | `services/dictionary_service.py` | Step 2: Fetch the word via `DictionaryPort.fetch(lemma, language)`. Returns `None` on 404/timeout, triggering full LLM fallback. | `Word | None` |
+| **Sense Selection** | `services/sense_selection.py` | Step 3: Select best entry/sense/subsense of the `Word` via LLM (X.Y.Z format, max_tokens=10). | `(MeaningIndex, LLMCallResult)` |
+| **Dictionary Port** | `port/outbound/dictionary.py` | Protocol: `fetch(lemma, language)` | `Word | None` |
 | **LLM Port** | `port/outbound/llm.py` | Protocol defining `call(messages, model, timeout) -> (str, LLMCallResult)` for LLM API calls. Also defines port-level exceptions. | `(content, LLMCallResult)` |
 | **NLP Port** | `port/outbound/nlp.py` | Protocol defining `extract(word, sentence) -> dict | None` for NLP analysis | Dict with `text`, `lemma`, `pos`, `xpos`, `gender`, `prefix`, `reflexive`, `parts` |
-| **Free Dictionary Adapter** | `adapter/outbound/free_dictionary.py` | Implements all `DictionaryPort` methods; HTTP calls to Free Dictionary API with retry logic. `extract_grammar()` extracts POS, phonetics, forms, gender. | `list[dict]`, `SenseResult`, `GrammaticalInfo` |
+| **Free Dictionary Adapter** | `adapter/outbound/free_dictionary/` (`client.py`, `dto.py`) | Implements `DictionaryPort`; HTTP calls to Free Dictionary API with retry logic. Reads the response into `ApiResponse` and turns it into `Word` (POS, phonetics, forms, gender per entry; source and license). | `Word` |
 | **LiteLLM Adapter** | `adapter/outbound/litellm.py` | Implements `LLMPort`; provider-agnostic LLM calls via LiteLLM with exception mapping | `(str, LLMCallResult)` |
 | **Stanza Adapter** | `adapter/outbound/stanza.py` | Implements `NLPPort`; German dependency parsing via Stanza | Dict with linguistic primitives |
-| **Language VO** | `domain/model/language.py` | Frozen dataclass: `name`, `code`, `gender_articles`, `reflexive_prefixes/suffixes`, `strip_reflexive()`. Pre-defined instances (`GERMAN`, `ENGLISH`, etc.) + `LANGUAGES` registry + `get_language()` | `Language` value object |
-| **Dictionary Service** | `services/dictionary_service.py` | Orchestrator: `DictionaryService.lookup()` (implements `DictionaryServicePort`) wires Step 1 -> Step 2 -> Step 3, handles fallback. Full LLM fallback prompt (`_build_full_prompt()`) also lives here. | `LookupResult` |
+| **Language VO** | `domain/model/language.py` | Value object: `name`, `code`, `genders`, `forms`, `reflexive_prefixes/suffixes`, `gender()`, `strip_reflexive()`. Pre-defined instances (`GERMAN`, `ENGLISH`, etc.) + `LANGUAGES` registry + `get_language()` | `Language` value object |
+| **Dictionary Service** | `services/dictionary_service.py` | Orchestrator: `DictionaryService.lookup()` (implements `DictionaryServicePort`) wires Step 1 -> Step 2 -> Step 3, handles fallback. Full LLM fallback prompt (`_build_full_prompt()`) also lives here; the fallback builds a `Word` of one entry and one sense with `origin.source` `llm`. | `WordLookup` |
 
 #### Components
 
@@ -1710,10 +1653,9 @@ sequenceDiagram
 | **NLP (German via NLPPort)** | Local dependency parsing for lemma + related_words (~51ms, ~349MB model) | `lemma`, `related_words` |
 | **LLM (CEFR Estimation)** | Tiny LLM call for CEFR level on NLP path (max_tokens=10) | `level` |
 | **LLM (Reduced Prompt)** | Context-aware lemma extraction for non-German languages (max_tokens=200) | `lemma`, `related_words`, `level` |
-| **Free Dictionary API (via DictionaryPort)** | Returns all dictionary entries with senses and subsenses | `all_entries` (containing `pos`, `senses`, `phonetics`, `forms` per entry) |
-| **LLM (Sense Selection)** | Selects best entry+sense+subsense using X.Y.Z format based on sentence context (max_tokens=10) | `definition`, `examples` (from selected sense/subsense) |
-| **Grammar Extraction (via DictionaryPort)** | Extracts POS, phonetics, forms, gender from the selected entry (not always entries[0]). Logic in `adapter/outbound/free_dictionary.py`. Language metadata from `domain/model/language.py` (`Language` VO). | `GrammaticalInfo` (pos, phonetics, conjugations, gender) |
-| **Result Building** | Combines lemma data, grammar, and sense into `LookupResult` domain object | All fields |
+| **Free Dictionary API (via DictionaryPort)** | Returns the word with all its entries, senses and subsenses | `Word` (`pos`, `genders`, `phonetics`, `forms`, `senses` per entry; `origin`) |
+| **LLM (Sense Selection)** | Selects best entry+sense+subsense using X.Y.Z format based on sentence context (max_tokens=10) | `MeaningIndex` |
+| **Result Building** | Combines lemma data, the word and the picked index into `WordLookup` | All fields |
 | **Full LLM Fallback** | Complete definition when hybrid fails (max_tokens=2000) | All fields except `phonetics` and `examples` |
 
 #### Supported Languages
@@ -1785,7 +1727,7 @@ Free Dictionary API
     +---> examples (array of sentences)
     |
     v
-SearchResponse --> VocabularyRequest --> MongoDB
+WordLookup --> VocabularyRequest --> vocabulary_cards
 ```
 
 **Phonetics Restrictions**:
@@ -1793,12 +1735,7 @@ SearchResponse --> VocabularyRequest --> MongoDB
 - Reason: Free Dictionary API provides most accurate IPA for English
 - Other languages: `phonetics` field is set to `null`
 
-**Implementation** (`server/adapter/inbound/api/routes/dictionary.py:335-337`):
-```python
-# Only include phonetics for English
-if request.language != "English":
-    phonetics = None
-```
+**Implementation** (`adapter/outbound/free_dictionary/dto.py`): `_extract_phonetics()` returns the IPA only for English entries.
 
 **Examples Behavior**:
 - Available for all supported languages
@@ -1847,23 +1784,35 @@ Token usage is tracked for all dictionary searches:
 }
 ```
 
-**응답:**
+**응답:** (`WordLookup`, 줄임)
 ```json
 {
-  "lemma": "abhängen",
-  "definition": "의존하다, ~에 달려있다",
-  "related_words": ["hängt", "ab"],
-  "pos": "verb",
-  "gender": null,
-  "phonetics": null,
-  "conjugations": {
-    "present": "hängt ab",
-    "past": "hing ab",
-    "participle": "abgehangen",
-    "auxiliary": "haben"
+  "word": {
+    "language": "German",
+    "lemma": "abhängen",
+    "entries": [
+      {
+        "pos": "verb",
+        "genders": [],
+        "phonetics": null,
+        "forms": [
+          {"name": "present", "text": "hängt ab"},
+          {"name": "past", "text": "hing ab"},
+          {"name": "participle", "text": "abgehangen"},
+          {"name": "auxiliary", "text": "haben"}
+        ],
+        "senses": [
+          {"definition": "(intransitive) to depend (as a necessary condition) [with von (+ dative) ‘on something’]", "examples": ["Es hängt vom Wetter ab."], "subsenses": []},
+          {"definition": "(intransitive, informal) to hang out", "examples": [], "subsenses": []}
+        ]
+      },
+      {"pos": "verb", "forms": [{"name": "past", "text": "hängte ab"}, "..."], "senses": [{"definition": "(transitive) to take down", "...": "..."}, "..."]}
+    ],
+    "origin": {"source": "api", "pending": false, "url": "https://en.wiktionary.org/wiki/abhängen", "license": "CC BY-SA 4.0", "license_url": "..."}
   },
-  "level": "B1",
-  "examples": ["Das hängt vom Wetter ab.", "Es hängt davon ab, ob..."]
+  "index": {"entry": 0, "sense": 0, "subsense": null},
+  "related_words": ["hängt", "ab"],
+  "level": "B1"
 }
 ```
 
@@ -1876,12 +1825,12 @@ Token usage is tracked for all dictionary searches:
 - **분리동사 처리**: 독일어 등에서 동사가 분리된 경우 전체 lemma 반환 (예: `hängt ... ab` → `abhängen`)
 - **복합어 처리**: 단어가 복합어의 일부인 경우 전체 형태 반환
 - **related_words**: 문장에서 같은 lemma에 속하는 모든 단어들을 배열로 반환 (예: 분리 동사의 경우 모든 부분 포함)
-- **문법적 메타데이터**: 품사(pos), 성(gender), 동사 활용형(conjugations), CEFR 레벨(level), IPA 발음(phonetics), 예문(examples) 추출
+- **문법적 메타데이터**: entry마다 품사(pos), 성(gender), 변화형(forms), IPA 발음(phonetics), 예문(examples). CEFR 레벨(level)은 LLM
 - **모듈 구성**: `services/lemma_extraction.py` (Step 1), `services/dictionary_service.py` (Step 2 + 오케스트레이터 + full LLM fallback), `services/sense_selection.py` (Step 3)
 - **보안**: Regex injection 방지를 위한 `re.escape()` 적용
 
 **흐름**: 위 [Hybrid Dictionary Lookup Architecture](#hybrid-dictionary-lookup-architecture) 섹션의 Data Flow 참조.
-Frontend -> Next.js API(`/api/dictionary/search`) -> FastAPI(`/dictionary/search`) -> `DictionaryService.lookup()` (orchestrator, `DictionaryServicePort` 구현) -> Step 1 (`lemma_extraction` via `LLMPort` + `NLPPort`) -> Step 2 (`DictionaryPort.fetch()`) -> Step 3 (`sense_selection` via `LLMPort` + `DictionaryPort`) 순으로 처리됨.
+Frontend -> Next.js API(`/api/dictionary/search`) -> FastAPI(`/dictionary/search`) -> `DictionaryService.lookup()` (orchestrator, `DictionaryServicePort` 구현) -> Step 1 (`lemma_extraction` via `LLMPort` + `NLPPort`) -> Step 2 (`DictionaryPort.fetch()`) -> Step 3 (`sense_selection` via `LLMPort`) 순으로 처리됨.
 
 ---
 
@@ -1972,13 +1921,10 @@ Job status polling with automatic interval management:
 - Any long-running job monitoring
 
 #### useVocabularyDelete
-Vocabulary deletion with error handling:
-- DELETE request to API
-- Detailed error messages
-- Throws errors for caller to handle
-
-**Use Cases**:
-- Deleting vocabulary entries from vocabulary list
+Deleting saved words with error handling:
+- `deleteVocabulary(cardId)`: a whole card (vocabulary page)
+- `deleteOccurrence(occurrenceId)`: one place the word occurred (article page); the server deletes a card left with none
+- Detailed error messages; throws errors for caller to handle
 
 ### Reusable Components
 
@@ -2014,67 +1960,23 @@ Consistent empty state display:
 - Easy to update design globally
 - Improves maintainability with single source of truth
 
-#### VocabularyCard (`server/web/components/VocabularyCard.tsx`)
-Unified vocabulary display component supporting both list and card layouts:
-- Displays lemma with gender prefix and IPA phonetics
-- Shows part of speech (POS) and CEFR level badges
-- Renders verb conjugations or noun declensions
-- Collapsible examples section with sentence context
-- Optional article link and creation date
-- Delete button with callback support
+#### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
+Shows one vocabulary card in two layouts:
+- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, every sense and subsense of the entry with the ones met in articles marked, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line.
+- **List row** (article page, with `occurrence`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
+- The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 
 **Props**:
-- `id` (string): Unique vocabulary entry ID
-- `lemma` (string): Dictionary form of the word
-- `word` (string): Original word as clicked
-- `definition` (string): Word definition
-- `sentence` (string): Context sentence from article
-- `gender` (optional): Grammatical gender (der/die/das)
-- `phonetics` (optional): IPA pronunciation (e.g., /hʊnt/)
-- `pos` (optional): Part of speech
-- `level` (optional): CEFR level (A1-C2)
-- `conjugations` (optional): Verb/noun forms (see Conjugations type)
-- `examples` (optional): Additional example sentences from dictionary
-- `count` (optional): Occurrence count across articles
-- `articleId` (optional): Article ID for linking
-- `createdAt` (optional): Creation timestamp
-- `variant` ('list' | 'card'): Display style (default: 'list')
-- `showArticleLink` (boolean): Show "View in Article" link (default: false)
-- `onDelete` (optional): Callback for delete button
-
-**Conjugations Type** (`server/web/types/article.ts`):
-```typescript
-export interface Conjugations {
-  present?: string    // Present tense (3rd person singular)
-  past?: string       // Past/preterite tense
-  participle?: string // Past participle
-  auxiliary?: string  // Auxiliary verb (haben/sein)
-  genitive?: string   // Genitive form (nouns)
-  plural?: string     // Plural form (nouns)
-}
-```
+- `card` (`VocabularyCard`): the card, with its entry and occurrences
+- `occurrence` (optional `Occurrence`): show the list row for this occurrence
+- `onDelete` (optional): callback for the delete button
 
 **Usage**:
 ```tsx
 import VocabularyCard from '@/components/VocabularyCard'
 
-<VocabularyCard
-  id="vocab-123"
-  lemma="Hund"
-  word="Hunde"
-  definition="dog"
-  sentence="Die Hunde spielen im Park."
-  gender="der"
-  phonetics="/hʊnt/"
-  pos="noun"
-  level="A1"
-  conjugations={{ genitive: "Hundes", plural: "Hunde" }}
-  examples={["Der Hund bellt.", "Ich habe einen Hund."]}
-  variant="card"
-  showArticleLink={true}
-  articleId="article-456"
-  onDelete={(id) => handleDelete(id)}
-/>
+<VocabularyCard card={card} onDelete={() => handleDeleteVocabulary(card.id)} />
+<VocabularyCard card={card} occurrence={occurrence} onDelete={() => onDelete(occurrence.id)} />
 ```
 
 ### Refactoring Impact
@@ -2156,7 +2058,7 @@ defSpan.appendChild(document.createTextNode(': ' + meaning))
   content={content}
   language={article?.language}
   articleId={articleId}
-  vocabularies={vocabularies}
+  cards={cards}
   onAddVocabulary={handleAddVocabulary}
 />
 ```
@@ -2262,66 +2164,34 @@ const extractSentence = (wordSpan: HTMLElement): string => {
 - Preserves offset accuracy by deferring whitespace normalization
 - Maintains backward compatibility through the fallback chain
 
-#### Dictionary Lookup Caching with Sentence Context (`server/web/components/MarkdownViewer.tsx`)
+#### Dictionary Lookup Caching with Sentence Context (`client/apps/web/components/MarkdownViewer.tsx`)
 
-**Purpose**: Cache dictionary lookup results so that the same word in the same sentence context returns the cached lemma and definition without making duplicate API calls. Sentence context is included in cache keys to correctly handle context-dependent words (e.g., German "sich" mapping to different lemmas in different sentences).
+**Purpose**: Keep each lookup so that the same word in the same sentence shows the kept result without another API call. The sentence is in the key, because the same word can mean something else (and have another lemma) in another sentence; for example, German "sich" belongs to "sich befinden" in one sentence and "sich freuen" in another.
 
-**Cache Refs**:
+**State**: `lookups: Record<string, WordLookup | null>`, keyed by `wordSentenceKey(word, sentence)` (`word:sentence`, lower case). `null` means the word was not found. The lookup is also kept under each of its `related_words` in the same sentence, so clicking the prefix of a separable verb shows the same result.
 
-| Ref | Key Format | Value | Purpose |
-|-----|-----------|-------|---------|
-| `lemmaCacheRef` | `language:word:sentence` | JSON string of `{lemma, definition, related_words, ...}` | Full LLM response cache keyed by language, word, and sentence context |
-| `wordToLemmaRef` | `word:sentence` | `lemma` string | Quick word-to-lemma mapping for finding same-lemma variants within a sentence |
-
-**Key Format Examples**:
-```
-lemmaCacheRef:  "German:hängt:diese große spanne hängt von mehreren faktoren ab." -> '{"lemma":"abhängen","definition":"..."}'
-wordToLemmaRef: "hängt:diese große spanne hängt von mehreren faktoren ab." -> "abhängen"
-```
-
-**Why Sentence Context in Cache Keys**:
-The same word can have different meanings (and different lemmas) depending on the sentence. For example, German "sich" could map to "sich befinden" (to be located) in one sentence and "sich freuen" (to be happy) in another. Using word-only keys (`language:word`) would incorrectly return the cached result from the first lookup for all subsequent lookups of the same word, regardless of context. The sentence-context key format (`language:word:sentence`) ensures each unique word+sentence combination gets its own cache entry.
-
-**Helper Functions**:
-
-- **`getWordMeaning(word, sentence)`**: Retrieves the cached definition and display lemma for a word within a specific sentence context. Checks `wordToLemmaRef` first (fast path), then `lemmaCacheRef`, then falls back to `wordDefinitions` state by word key.
-
-- **`getRelatedWords(word, sentence)`**: Retrieves cached related words (e.g., separable verb particles) for a word within a specific sentence context from `lemmaCacheRef`.
-
-**`handleWordClick` Cache Lookup Flow**:
+**`handleWordClick` flow**:
 ```
 handleWordClick(spanId, word)
     |
     v
-extractSentence(spanElement)         <-- Called BEFORE any cache checks
+extractSentence(spanElement)
     |
     v
-Build sentenceCacheKey = "language:word:sentence"
+lookups[word:sentence] exists --> return (no API call)
     |
     v
-Check lemmaCacheRef[sentenceCacheKey]
-    |-- hit + definition exists --> return (no API call)
+loadingWordsRef has it --> return (prevent duplicate fetches)
     |
     v
-Check wordToLemmaRef["word:sentence"]
-    |-- hit + definition exists --> return (no API call)
+fetchLookup(word, sentence)          <-- POST /api/dictionary/search
     |
     v
-Check wordDefinitions[word]          <-- Fallback for old cache format
-    |-- hit --> return (no API call)
-    |
-    v
-Check loadingWordsRef (prevent duplicate fetches)
-    |
-    v
-getWordDefinitionFromLLM(word, sentence)
-    |
-    v
-Store results:
-  - wordToLemmaRef["word:sentence"] = lemma
-  - wordToLemmaRef["relatedWord:sentence"] = lemma (for each related word)
-  - lemmaCacheRef["language:word:sentence"] = JSON({lemma, definition, ...})
+lookups[word:sentence] = lookup
+lookups[relatedWord:sentence] = lookup (for each related word)
 ```
+
+The popup shows "article lemma: meaning" from the lookup's picked entry and meaning, the add/remove button, and the source line ("From Wiktionary via FreeDictionaryAPI.com · CC BY-SA 4.0", each a link) for dictionary results. Adding posts the lookup back as it is; removing deletes that occurrence. The word shows as saved when saving it would replace an occurrence (the server's rule): the same lemma and meaning from this article, or for a word the LLM wrote, an occurrence from this article on the LLM card of the same part of speech.
 
 ### Bug Fixes
 
@@ -2394,7 +2264,7 @@ User clicks word in MarkdownViewer
 extractSentence(spanElement)       <-- Sentence extracted early
     |
     v
-Cache check (lemmaCacheRef, wordToLemmaRef) using sentence-context key
+Cache check (lookups) using sentence-context key
     |-- cache hit --> show cached definition (no API call, no token usage update)
     |
     v (cache miss)
@@ -2445,9 +2315,8 @@ const fetchTokenUsage = useCallback(async (isRefresh = false) => {
 - `GET /dictionary/stats` - Get vocabulary statistics (word counts by language)
 
 **Vocabulary 저장:**
-- MongoDB `vocabularies` 컬렉션에 저장
-- `related_words` 배열 포함 (분리 동사 등 복잡한 언어 구조 지원)
-- Article별로 그룹화하여 관리
+- MongoDB `vocabulary_cards`(카드, 사전 entry 하나)와 `vocabulary_occurrences`(나온 곳) 컬렉션에 저장
+- 나온 곳마다 `related_words` 배열 포함 (분리 동사 등 복잡한 언어 구조 지원)
 
 **Vocabulary 표시:**
 - 저장된 단어(`span_id`로 식별)는 항상 초록색으로 하이라이트 (`related_words` 존재 여부와 무관). 클릭한 단어의 하이라이트는 `related_words` 검색보다 먼저 실행되어, 한국어 등 `related_words`가 없는 언어에서도 정상 동작함.

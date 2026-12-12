@@ -6,6 +6,7 @@ from adapter.outbound.crew.article_generator import CrewAIArticleGenerator
 from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
 from adapter.outbound.mongodb.user_repository import MongoUserRepository
+from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from adapter.outbound.redis_job_queue import RedisJobQueueAdapter
 from adapter.outbound.stanza import StanzaAdapter
 from bootstrap.api import (
@@ -13,6 +14,7 @@ from bootstrap.api import (
     build_auth_service,
     build_dictionary_service,
     build_publish_service,
+    build_vocabulary_service,
     get_nlp,
 )
 from bootstrap.worker import bootstrap_worker
@@ -42,6 +44,10 @@ def test_api_service_builders_use_real_adapters():
     publish = build_publish_service(MagicMock())
     assert isinstance(publish, PublishService)
     assert isinstance(publish.repo, MongoArticleRepository)
+
+    vocabulary = build_vocabulary_service(MagicMock())
+    assert isinstance(vocabulary, VocabularyService)
+    assert isinstance(vocabulary.vocab, MongoVocabularyRepository)
 
 
 def test_dictionary_service_keeps_one_nlp_per_process():

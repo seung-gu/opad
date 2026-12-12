@@ -1,9 +1,9 @@
 """Benchmark: does the LLM pick the right dictionary sense for a word in a sentence?
 
-The vocabulary groups saved words by sense: the first two parts of the label the LLM picks
-(entry.sense). The LLM still picks down to a subsense (entry.sense.subsense), and the record
-keeps that pick. This script calls the real dictionary API and the real LLM, the same way the
-dictionary lookup does, and checks how often the sense of the picked label is the right one.
+The LLM picks down to a subsense (entry.sense.subsense). A vocabulary card is the entry, and each
+place the word occurred keeps the meaning picked for its sentence. This script calls the real
+dictionary API and the real LLM, the same way the dictionary lookup does, and checks how often
+the sense (entry.sense) of the pick is the right one.
 
 Each case names the right sense by its label and by part of its definition. The definition is
 checked first: if the dictionary has changed and the label points elsewhere, the case says so.
@@ -15,13 +15,16 @@ Usage:
 import asyncio
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from typing import Any
 
 from dotenv import load_dotenv
 
-from adapter.outbound.free_dictionary import FreeDictionaryAdapter
+from adapter.outbound.free_dictionary.client import FreeDictionaryAdapter
 from adapter.outbound.litellm import LiteLLMAdapter
-from services.sense_selection import select_best_sense
+from domain.model.vocabulary import Word, WordLookup
+from services.sense_selection import select_meaning
+
+# The model DictionaryService picks the sense with (full_llm_model)
+MODEL = "openai/gpt-4.1-mini"
 
 
 @dataclass(frozen=True)
@@ -120,32 +123,33 @@ CASES = [
 
 
 def sense_of(label: str) -> str:
-    """entry.sense of a label the LLM picked, e.g. '0.0' for '0.0.1'.
-
-    The prompt asks for the number only. A reply with other text around it gives '?' and counts
-    as wrong, although the lookup would still read the number out of it.
-    """
+    """entry.sense of a label, e.g. '0.0' for '0.0.1'."""
     parts = label.split(".")
-    if len(parts) < 2 or not parts[0].isdigit() or not parts[1].isdigit():
-        return "?"
     return f"{parts[0]}.{parts[1]}"
 
 
-def definition_of(entries: list[dict[str, Any]], sense: str) -> str:
-    entry, index = (int(part) for part in sense.split("."))
-    if entry >= len(entries):
+def definition_of(found: Word | None, sense: str) -> str:
+    if found is None:
         return ""
-    senses = entries[entry].get("senses", [])
+    entry, index = (int(part) for part in sense.split("."))
+    if entry >= len(found.entries):
+        return ""
+    senses = found.entries[entry].senses
     if index >= len(senses):
         return ""
-    return senses[index].get("definition", "")
+    return senses[index].definition
+
+
+def has_one_meaning(found: Word) -> bool:
+    senses = found.entries[0].senses
+    return len(found.entries) == 1 and len(senses) == 1 and not senses[0].subsenses
 
 
 @dataclass
 class Result:
     case: Case
     label: str = ""
-    definition: str = ""  # of what the LLM picked, as the record would keep it
+    definition: str = ""  # of what the LLM picked, as the occurrence keeps it
     fell_back: bool = False  # the LLM call failed and the default label was used
     dictionary_changed: bool = False
 
@@ -154,14 +158,18 @@ class Result:
         return sense_of(self.label) in self.case.senses
 
 
-async def run_case(case: Case, entries: list[dict[str, Any]], dictionary, llm) -> Result:
-    if case.hint not in definition_of(entries, case.senses[0]):
+async def run_case(case: Case, found: Word | None, llm) -> Result:
+    if case.hint not in definition_of(found, case.senses[0]):
         return Result(case, dictionary_changed=True)
 
-    sense, label, stats = await select_best_sense(case.sentence, case.word, entries, dictionary, llm)
-    # select_best_sense gives no stats when it skips the LLM: no entries, one sense only, or the call failed
-    fell_back = stats is None and dictionary.build_sense_listing(entries) is not None
-    return Result(case, label.strip(), sense.definition, fell_back)
+    index, stats = await select_meaning(case.sentence, case.word, found, llm, model=MODEL)
+    label = f"{index.entry}.{index.sense}"
+    if index.subsense is not None:
+        label += f".{index.subsense}"
+    # select_meaning gives no stats when it skips the LLM: one meaning only, or the call failed
+    fell_back = stats is None and not has_one_meaning(found)
+    meaning = WordLookup(word=found, index=index).meaning
+    return Result(case, label, meaning.definition, fell_back)
 
 
 def short(text: str, width: int) -> str:
@@ -188,12 +196,12 @@ def report(results: list[Result]) -> None:
             right = sum(r.right for r in rows)
             print(f"Right sense, {language}: {right}/{len(rows)} ({right * 100 // len(rows)}%)")
 
-    # Sentences meant for the same sense should land on the same card
+    # Sentences meant for the same sense should get the same pick
     picks: dict[tuple[str, str], list[str]] = defaultdict(list)
     for r in checked:
         picks[(r.case.lemma, "/".join(r.case.senses))].append(sense_of(r.label))
     split = {key: Counter(senses) for key, senses in picks.items() if len(set(senses)) > 1}
-    print(f"Same sense, different cards: {len(split)}")
+    print(f"Same sense, different picks: {len(split)}")
     for (lemma, expected), counts in split.items():
         print(f"  {lemma} {expected}: " + ", ".join(f"{s} ×{n}" for s, n in counts.most_common()))
 
@@ -206,13 +214,13 @@ async def main() -> None:
     dictionary = FreeDictionaryAdapter()
     llm = LiteLLMAdapter()
 
-    entries_by_word: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    words: dict[tuple[str, str], Word | None] = {}
     results: list[Result] = []
     for case in CASES:
         key = (case.language, case.lemma)
-        if key not in entries_by_word:
-            entries_by_word[key] = await dictionary.fetch(case.lemma, case.language) or []
-        results.append(await run_case(case, entries_by_word[key], dictionary, llm))
+        if key not in words:
+            words[key] = await dictionary.fetch(case.lemma, case.language)
+        results.append(await run_case(case, words[key], llm))
 
     report(results)
 

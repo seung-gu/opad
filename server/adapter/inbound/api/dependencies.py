@@ -4,23 +4,23 @@ from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
 from adapter.outbound.mongodb.user_repository import MongoUserRepository
-from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from bootstrap.api import (
     build_article_submission_service,
     build_auth_service,
     build_dictionary_service,
     build_publish_service,
+    build_vocabulary_service,
     shared_job_queue,
 )
 from port.inbound.article_submission import ArticleSubmissionServicePort
 from port.inbound.auth import AuthServicePort
 from port.inbound.dictionary import DictionaryServicePort
 from port.inbound.publish import PublishServicePort
+from port.inbound.vocabulary import VocabularyServicePort
 from port.outbound.job_queue import JobQueuePort
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.token_usage import TokenUsageRepository
 from port.outbound.repository.user import UserRepository
-from port.outbound.repository.vocabulary import VocabularyRepository
 
 
 def _get_db():
@@ -59,8 +59,8 @@ def get_token_usage_repo() -> TokenUsageRepository:
     return MongoTokenUsageRepository(_get_db())
 
 
-def get_vocab_repo() -> VocabularyRepository:
-    return MongoVocabularyRepository(_get_db())
+def get_vocabulary_service() -> VocabularyServicePort:
+    return build_vocabulary_service(_get_db())
 
 
 def get_job_queue() -> JobQueuePort:

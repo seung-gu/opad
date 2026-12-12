@@ -11,7 +11,7 @@ class TokenUsageServicePort(ABC):
     @abstractmethod
     def track_agent_usage(
         self,
-        agent_usage: list[tuple[str, LLMCallResult]],
+        agent_usage: tuple[tuple[str, LLMCallResult], ...],
         user_id: str,
         article_id: str | None,
         job_id: str,

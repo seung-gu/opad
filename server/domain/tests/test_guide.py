@@ -35,7 +35,8 @@ def test_rewrite_guide_names_language_level_and_length():
     assert "Write the article in German." in guide
     assert "CEFR level B1" in guide
     assert "about 300 words" in guide
-    assert "Never invent information" in guide and "find_known_words" in guide
+    assert "Never invent information" in guide
+    assert "find_known_words" in guide
 
 
 def test_review_guide_has_the_review_rules_and_not_the_rewrite_ones():
@@ -56,15 +57,18 @@ def test_both_guides_share_the_rules_for_any_text():
 def test_find_guide_has_the_search_rules_and_none_for_writing():
     guide = GUIDE.text("find", "German", "B1", "300")
     assert "Write search queries in German." in guide
-    assert "close to CEFR level B1" in guide and "about 300 words" in guide
+    assert "close to CEFR level B1" in guide
+    assert "about 300 words" in guide
     assert "Avoid roundups" in guide
-    assert "Write the article in" not in guide and "formatting" not in guide
+    assert "Write the article in" not in guide
+    assert "formatting" not in guide
 
 
 def test_find_guide_keeps_the_topic_rule_without_level_or_length():
     guide = GUIDE.text("find", "German")
     assert "fits the topic best" in guide
-    assert "CEFR" not in guide and "words." not in guide
+    assert "CEFR" not in guide
+    assert "words." not in guide
 
 
 def test_find_has_no_code_checks():
@@ -84,12 +88,13 @@ def test_rules_that_need_a_missing_level_or_length_are_left_out():
 
 def test_an_empty_article_is_sent_back():
     for text in ("", "   \n ", "## \n\n*"):
-        assert _check(text, stage="review").issues == ["The article is empty. Hand in the whole article."], repr(text)
+        assert _check(text, stage="review").issues == ("The article is empty. Hand in the whole article.",), repr(text)
 
 
 def test_clean_text_passes():
     result = _check(CLEAN)
-    assert result.ok and result.warnings == []
+    assert result.ok
+    assert result.warnings == ()
 
 
 def test_bold_italics_and_backticks_are_blocked():
@@ -101,7 +106,8 @@ def test_bold_italics_and_backticks_are_blocked():
         ("Ein `wichtiges` Wort.", "backticks"),
     ):
         result = _check(text)
-        assert len(result.issues) == 1 and mark in result.issues[0], text
+        assert len(result.issues) == 1, text
+        assert mark in result.issues[0], text
 
 
 def test_blanks_spaced_marks_bullets_and_urls_are_not_formatting():
@@ -121,29 +127,30 @@ def test_blanks_spaced_marks_bullets_and_urls_are_not_formatting():
 def test_length_within_a_quarter_of_the_request_passes():
     for count in (80, 125):
         result = _check("wort " * count, length="100")
-        assert result.ok and result.warnings == [], count
+        assert result.ok, count
+        assert result.warnings == (), count
 
 
 def test_too_long_is_sent_back():
     result = _check("wort " * 140, length="100")
-    assert result.issues == ["The text has 140 words, more than the target of about 100. Shorten it."]
+    assert result.issues == ("The text has 140 words, more than the target of about 100. Shorten it.",)
 
 
 def test_too_short_only_warns():
     result = _check("wort " * 60, length="100")
     assert result.ok
-    assert result.warnings == ["The text has 60 words; the target is about 100."]
+    assert result.warnings == ("The text has 60 words; the target is about 100.",)
 
 
 def test_a_short_text_before_lowers_the_target_so_it_is_not_padded():
     short_before = "wort " * 150
     assert _check("wort " * 140, length="300", content=short_before).ok
-    assert _check("wort " * 100, length="300", content=short_before).warnings == [
-        "The text has 100 words; the target is about 150."
-    ]
-    assert _check("wort " * 278, length="300", content=short_before).issues == [
-        "The text has 278 words, more than the target of about 150. Shorten it."
-    ]
+    assert _check("wort " * 100, length="300", content=short_before).warnings == (
+        "The text has 100 words; the target is about 150.",
+    )
+    assert _check("wort " * 278, length="300", content=short_before).issues == (
+        "The text has 278 words, more than the target of about 150. Shorten it.",
+    )
 
 
 def test_review_is_not_held_to_the_length_limit():
@@ -163,7 +170,8 @@ def test_markdown_marks_are_not_counted_as_words():
 
 def test_no_length_means_no_length_check():
     result = _check("wort " * 5)
-    assert result.ok and result.warnings == []
+    assert result.ok
+    assert result.warnings == ()
 
 
 # ── publish: what every saved article keeps ──
@@ -176,5 +184,5 @@ def test_publish_blocks_an_empty_text_and_formatting():
 
 def test_publish_does_not_check_the_length():
     result = _check("# Titel\n\nKurz.", stage="publish", length="300")
-    assert result.issues == []
-    assert result.warnings == []
+    assert result.issues == ()
+    assert result.warnings == ()

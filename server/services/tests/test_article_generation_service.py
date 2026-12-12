@@ -241,7 +241,9 @@ class TestGenerateArticle(unittest.TestCase):
         )
 
         # Verify track_agent_usage was called with what the port takes
-        mock_token_usage.track_agent_usage.assert_called_once_with(agent_usage, "user-123", self.article.id, "job-123")
+        mock_token_usage.track_agent_usage.assert_called_once_with(
+            tuple(agent_usage), "user-123", self.article.id, "job-123"
+        )
 
     def test_generate_article_skips_token_tracking_if_no_user_id(self):
         """Test that token tracking is skipped if user_id is None."""

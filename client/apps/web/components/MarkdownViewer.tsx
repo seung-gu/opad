@@ -4,21 +4,13 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { split } from 'sentence-splitter'
-import { Vocabulary } from '@opad/libs'
+import { Occurrence, VocabularyCard, WordLookup } from '@opad/libs'
 import { fetchWithAuth } from '@/lib/api'
 
 // Data attribute constants to avoid duplication
 const DATA_ATTR = {
   WORD: 'data-word',
   SPAN_ID: 'data-span-id',
-  LEMMA: 'data-lemma',
-  DEFINITION: 'data-definition',
-  SENTENCE: 'data-sentence',
-  RELATED_WORDS: 'data-related-words',
-  POS: 'data-pos',
-  GENDER: 'data-gender',
-  CONJUGATIONS: 'data-conjugations',
-  LEVEL: 'data-level',
   PROCESSED: 'data-processed',
 } as const
 
@@ -29,25 +21,41 @@ const CSS_CLASS = {
   USER_CLICKABLE: 'user-clickable',
 } as const
 
-// Helper: Escape HTML to prevent XSS (module-level for stable reference)
-function escapeHtml(text: string): string {
-  const div = document.createElement('div')
-  div.textContent = text
-  return div.innerHTML
+const BUTTON_STYLE =
+  'margin-left: 6px; padding: 1px 4px; font-size: 0.7rem; color: var(--bg); border: none; border-radius: 3px; cursor: pointer; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;'
+
+const NOT_FOUND = 'Definition not found'
+const DICTIONARY_API_URL = 'https://freedictionaryapi.com'
+
+function sourceLink(href: string, text: string): HTMLAnchorElement {
+  const link = document.createElement('a')
+  link.href = href
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.textContent = text
+  return link
 }
 
-// Cache key helpers (module-level pure functions, no component state dependency)
+// Cache key (module-level pure function, no component state dependency)
 const wordSentenceKey = (w: string, s: string) => `${w.toLowerCase()}:${s.toLowerCase()}`
-const lemmaCacheKey = (lang: string, w: string, s: string) =>
-  `${lang}:${w.toLowerCase()}:${s.toLowerCase()}`
+
+// The definition the lookup picked for the sentence: a sense, or one of its subsenses
+function meaningOf(lookup: WordLookup): string {
+  const entry = lookup.word.entries[lookup.index.entry]
+  const sense = entry.senses[lookup.index.sense]
+  if (lookup.index.subsense == null) {
+    return sense.definition
+  }
+  return sense.subsenses[lookup.index.subsense].definition
+}
 
 interface MarkdownViewerProps {
   content: string
   language?: string // Target language for dictionary API lookups
   dark?: boolean // If true, use dark mode styles (for dark backgrounds)
   articleId?: string // Article ID for vocabulary
-  vocabularies?: Vocabulary[] // Current vocabularies
-  onAddVocabulary?: (vocab: Vocabulary) => void // Callback when vocabulary is added
+  cards?: VocabularyCard[] // Cards of the words saved from this article
+  onAddVocabulary?: (card: VocabularyCard) => void // Callback with the card a word was saved to
   onTokenUsageUpdate?: () => void // Callback to refresh token usage after dictionary search
   clickable?: boolean // If false, words are not clickable (default: true)
 }
@@ -57,236 +65,81 @@ export default function MarkdownViewer({
   language,
   dark = false,
   articleId,
-  vocabularies = [],
+  cards = [],
   onAddVocabulary,
   onTokenUsageUpdate,
   clickable = true,
 }: MarkdownViewerProps) {
   const [openSpanIds, setOpenSpanIds] = useState<Set<string>>(new Set()) // Track which specific spans are open
-  const [wordDefinitions, setWordDefinitions] = useState<Record<string, string>>({}) // Cache API-fetched definitions
+  // Search responses by "word:sentence", also under each related word of the same sentence.
+  // null: the search found nothing
+  const [lookups, setLookups] = useState<Record<string, WordLookup | null>>({})
   const [loadingWords, setLoadingWords] = useState<Set<string>>(new Set())
   const containerRef = useRef<HTMLDivElement>(null)
   const spanIdCounterRef = useRef<number>(0) // Counter for generating unique span IDs
-  const lemmaCacheRef = useRef<Map<string, string>>(new Map()) // Cache word lemmas from LLM: "language:word:sentence" -> JSON string of {lemma, definition, related_words}
-  const wordToLemmaRef = useRef<Map<string, string>>(new Map()) // Word -> Lemma mapping: "word:sentence" -> "lemma" (for finding same lemma variants)
   const loadingWordsRef = useRef<Set<string>>(new Set()) // Synchronous loading state tracking
 
-  // Helper: Get word meaning and lemma from cache
-  const getWordMeaning = useCallback(
-    (word: string, sentence: string): { meaning: string | null; displayLemma: string } => {
-      let meaning: string | null = null
-      let displayLemma: string = word
-
-      const lemma = wordToLemmaRef.current.get(wordSentenceKey(word, sentence))
-      if (lemma) {
-        displayLemma = lemma
-        meaning = wordDefinitions[lemma] || null
-      }
-
-      if (!meaning) {
-        const cacheKey = language ? lemmaCacheKey(language, word, sentence) : null
-        const cached = cacheKey ? lemmaCacheRef.current.get(cacheKey) : undefined
-        if (cached) {
-          try {
-            const { lemma: cachedLemma } = JSON.parse(cached)
-            displayLemma = cachedLemma
-            meaning = wordDefinitions[cachedLemma] || null
-          } catch {
-            console.warn('[Dictionary] Failed to parse cached value')
-          }
-        }
-      }
-
-      // Fallback: check error entry stored as word:sentence key (normalized)
-      if (!meaning) {
-        meaning = wordDefinitions[wordSentenceKey(word, sentence)] || null
-      }
-
-      return { meaning, displayLemma }
-    },
-    [language, wordDefinitions],
-  )
-
-  // Helper: Get related words from cache
-  const getRelatedWords = useCallback(
-    (word: string, sentence: string): string[] | undefined => {
-      const cacheKey = language ? lemmaCacheKey(language, word, sentence) : null
-      const cached = cacheKey ? lemmaCacheRef.current.get(cacheKey) : undefined
-      if (cached) {
-        try {
-          const { related_words } = JSON.parse(cached)
-          return related_words
-        } catch {
-          // Ignore parse error
-        }
+  // Helper: The occurrence saving this lookup would replace, as the server's card.add finds it: the same
+  // meaning from this article, or for a word the LLM wrote (its meaning in other words each time)
+  // any occurrence from this article on the LLM card of the same part of speech
+  const findSavedOccurrence = useCallback(
+    (lookup: WordLookup, meaning: string): Occurrence | undefined => {
+      const writtenByLlm = lookup.word.origin.source === 'llm'
+      const pos = lookup.word.entries[lookup.index.entry].pos
+      for (const card of cards) {
+        if (card.lemma !== lookup.word.lemma) continue
+        if (writtenByLlm && (card.origin.source !== 'llm' || card.entry.pos !== pos)) continue
+        const saved = card.occurrences.find(
+          (o) => o.article_id === articleId && (writtenByLlm || o.meaning === meaning),
+        )
+        if (saved) return saved
       }
       return undefined
     },
-    [language],
+    [cards, articleId],
   )
 
-  // Helper: Create vocabulary button HTML
-  const createVocabularyButtonHTML = useCallback(
-    (
-      word: string,
-      lemma: string,
-      definition: string,
-      sentence: string,
-      relatedWords: string[] | undefined,
-      spanId: string,
-      isInVocabulary: boolean,
-      pos?: string,
-      gender?: string,
-      phonetics?: string,
-      conjugations?: {
-        present?: string
-        past?: string
-        participle?: string
-        auxiliary?: string
-        genitive?: string
-        plural?: string
-      },
-      level?: string,
-      examples?: string[],
-    ): string => {
-      // Escape all user-provided content to prevent XSS
-      const wordEscaped = escapeHtml(word)
-      const lemmaEscaped = escapeHtml(lemma)
-      const definitionEscaped = escapeHtml(definition)
-      const relatedWordsStr = relatedWords
-        ? JSON.stringify(relatedWords).replace(/"/g, '&quot;')
-        : ''
-      const sentenceEscaped = escapeHtml(sentence).replace(/"/g, '&quot;')
-      const posStr = pos ? escapeHtml(pos) : ''
-      const genderStr = gender ? escapeHtml(gender) : ''
-      const phoneticsStr = phonetics ? escapeHtml(phonetics) : ''
-      const conjugationsStr = conjugations
-        ? JSON.stringify(conjugations).replace(/"/g, '&quot;')
-        : ''
-      const levelStr = level ? escapeHtml(level) : ''
-      const examplesStr = examples ? JSON.stringify(examples).replace(/"/g, '&quot;') : ''
-      const spanIdEscaped = escapeHtml(spanId)
-      const baseStyle =
-        'margin-left: 6px; padding: 1px 4px; font-size: 0.7rem; color: var(--bg); border: none; border-radius: 3px; cursor: pointer; min-width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center;'
-
-      if (isInVocabulary) {
-        const style = `${baseStyle} background: var(--danger);`
-        return ` <button class="vocab-btn vocab-remove" data-word="${wordEscaped}" data-lemma="${lemmaEscaped}" data-definition="${definitionEscaped}" data-sentence="${sentenceEscaped}" data-related-words="${relatedWordsStr}" data-span-id="${spanIdEscaped}" data-pos="${posStr}" data-gender="${genderStr}" data-phonetics="${phoneticsStr}" data-conjugations="${conjugationsStr}" data-level="${levelStr}" data-examples="${examplesStr}" style="${style}" title="Remove from vocabulary">−</button>`
-      } else {
-        const style = `${baseStyle} background: var(--vocab);`
-        return ` <button class="vocab-btn vocab-add" data-word="${wordEscaped}" data-lemma="${lemmaEscaped}" data-definition="${definitionEscaped}" data-sentence="${sentenceEscaped}" data-related-words="${relatedWordsStr}" data-span-id="${spanIdEscaped}" data-pos="${posStr}" data-gender="${genderStr}" data-phonetics="${phoneticsStr}" data-conjugations="${conjugationsStr}" data-level="${levelStr}" data-examples="${examplesStr}" style="${style}" title="Add to vocabulary">+</button>`
-      }
-    },
-    [],
-  )
-
-  // Helper: Handle add vocabulary button click
+  // Helper: Save the looked-up word where it occurred
   const handleAddVocabularyClick = useCallback(
-    async (btn: HTMLElement) => {
-      const word = btn.getAttribute(DATA_ATTR.WORD) || ''
-      const lemma = btn.getAttribute('data-lemma') || ''
-      const definition = btn.getAttribute('data-definition') || ''
-      const sentence = btn.getAttribute('data-sentence') || ''
-      const relatedWordsStr = btn.getAttribute('data-related-words') || ''
-      const spanId = btn.getAttribute(DATA_ATTR.SPAN_ID) || ''
-      const pos = btn.getAttribute('data-pos') || undefined
-      const gender = btn.getAttribute('data-gender') || undefined
-      const phonetics = btn.getAttribute('data-phonetics') || undefined
-      const conjugationsStr = btn.getAttribute('data-conjugations') || ''
-      const level = btn.getAttribute('data-level') || undefined
-      const examplesStr = btn.getAttribute('data-examples') || ''
-
-      let relatedWords: string[] | undefined = undefined
-      if (relatedWordsStr) {
-        try {
-          relatedWords = JSON.parse(relatedWordsStr.replace(/&quot;/g, '"'))
-        } catch {
-          // Ignore parse error
-        }
-      }
-
-      let conjugations:
-        | {
-            present?: string
-            past?: string
-            participle?: string
-            auxiliary?: string
-            genitive?: string
-            plural?: string
-          }
-        | undefined = undefined
-      if (conjugationsStr) {
-        try {
-          conjugations = JSON.parse(conjugationsStr.replace(/&quot;/g, '"'))
-        } catch {
-          // Ignore parse error
-        }
-      }
-
-      let examples: string[] | undefined = undefined
-      if (examplesStr) {
-        try {
-          examples = JSON.parse(examplesStr.replace(/&quot;/g, '"'))
-        } catch {
-          // Ignore parse error
-        }
-      }
-
+    async (lookup: WordLookup, word: string, sentence: string, spanId: string) => {
       try {
         const response = await fetchWithAuth('/api/dictionary/vocabularies', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            lookup,
             article_id: articleId,
-            word,
-            lemma,
-            definition,
+            form: word,
             sentence,
-            language,
-            related_words: relatedWords,
             span_id: spanId || undefined,
-            pos: pos || undefined,
-            gender: gender || undefined,
-            phonetics: phonetics || undefined,
-            conjugations: conjugations || undefined,
-            level: level || undefined,
-            examples: examples || undefined,
           }),
         })
 
         if (response.ok) {
-          const newVocab = await response.json()
-          onAddVocabulary?.(newVocab)
+          const card: VocabularyCard = await response.json()
+          onAddVocabulary?.(card)
         }
       } catch (error) {
         console.error('Failed to add vocabulary:', error)
       }
     },
-    [articleId, language, onAddVocabulary],
+    [articleId, onAddVocabulary],
   )
 
-  // Helper: Handle remove vocabulary button click
-  const handleRemoveVocabularyClick = useCallback(
-    async (btn: HTMLElement) => {
-      const lemma = btn.getAttribute('data-lemma') || ''
-      const vocab = vocabularies.find((v) => v.lemma.toLowerCase() === lemma.toLowerCase())
+  // Helper: Remove the saved occurrence
+  const handleRemoveVocabularyClick = useCallback(async (occurrenceId: string) => {
+    try {
+      const response = await fetchWithAuth(`/api/dictionary/occurrences/${occurrenceId}`, {
+        method: 'DELETE',
+      })
 
-      if (vocab) {
-        try {
-          const response = await fetchWithAuth(`/api/dictionary/vocabularies/${vocab.id}`, {
-            method: 'DELETE',
-          })
-
-          if (response.ok) {
-            globalThis.dispatchEvent(new CustomEvent('vocabulary-removed', { detail: vocab.id }))
-          }
-        } catch (error) {
-          console.error('Failed to remove vocabulary:', error)
-        }
+      if (response.ok) {
+        globalThis.dispatchEvent(new CustomEvent('vocabulary-removed', { detail: occurrenceId }))
       }
-    },
-    [vocabularies],
-  )
+    } catch (error) {
+      console.error('Failed to remove vocabulary:', error)
+    }
+  }, [])
 
   /** Calculate the character offset of a target node within a parent's textContent. */
   const getTextOffset = (parent: Node, target: Node): number => {
@@ -367,67 +220,13 @@ export default function MarkdownViewer({
     }
   }
 
-  // Get word definition and lemma from LLM using sentence context
-  const getWordDefinitionFromLLM = async (
-    word: string,
-    sentence: string,
-  ): Promise<{
-    lemma: string
-    definition: string
-    related_words?: string[]
-    pos?: string
-    gender?: string
-    phonetics?: string
-    conjugations?: {
-      present?: string
-      past?: string
-      participle?: string
-      auxiliary?: string
-      genitive?: string
-      plural?: string
-    }
-    level?: string
-    examples?: string[]
-  } | null> => {
+  // Look up the word in its sentence: the whole word and the meaning picked for the sentence
+  const fetchLookup = async (word: string, sentence: string): Promise<WordLookup | null> => {
     if (!language) {
       return null
     }
 
-    // First check sentence-context cache (same word + sentence = same definition)
-    const sentenceCacheKey = lemmaCacheKey(language, word, sentence)
-    const cached = lemmaCacheRef.current.get(sentenceCacheKey)
-    if (cached) {
-      try {
-        const {
-          lemma,
-          definition,
-          related_words,
-          pos,
-          gender,
-          phonetics,
-          conjugations,
-          level,
-          examples,
-        } = JSON.parse(cached)
-        return {
-          lemma,
-          definition,
-          related_words,
-          pos,
-          gender,
-          phonetics,
-          conjugations,
-          level,
-          examples,
-        }
-      } catch {
-        console.warn('[Dictionary] Failed to parse cached value, clearing cache')
-        lemmaCacheRef.current.delete(sentenceCacheKey)
-      }
-    }
-
     try {
-      // Debug: console.log('[Dictionary] Sending search request:', { word, language, articleId })
       const response = await fetchWithAuth('/api/dictionary/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -446,57 +245,15 @@ export default function MarkdownViewer({
       }
 
       const data = await response.json()
-      // Debug: console.log('[Dictionary] LLM response:', data)
 
       if (data.error) {
         console.error('[Dictionary] LLM API returned error:', data.error)
         return null
       }
 
-      const lemma = data.lemma?.trim() || word
-      const definition = data.definition?.trim()
-      const related_words = data.related_words || undefined
-      const pos = data.pos || undefined
-      const gender = data.gender || undefined
-      const phonetics = data.phonetics || undefined
-      const conjugations = data.conjugations || undefined
-      const level = data.level || undefined
-      const examples = data.examples || undefined
-
-      if (definition) {
-        // Cache: store sentence-context cache (same word + sentence = same definition)
-        const cacheValue = JSON.stringify({
-          lemma,
-          definition,
-          related_words,
-          pos,
-          gender,
-          phonetics,
-          conjugations,
-          level,
-          examples,
-        })
-
-        lemmaCacheRef.current.set(sentenceCacheKey, cacheValue)
-
-        // Refresh token usage after successful dictionary search
-        onTokenUsageUpdate?.()
-
-        // Debug: console.log('[Dictionary] Cached definition for:', word, 'lemma:', lemma, 'pos:', pos, 'gender:', gender, 'level:', level)
-        return {
-          lemma,
-          definition,
-          related_words,
-          pos,
-          gender,
-          phonetics,
-          conjugations,
-          level,
-          examples,
-        }
-      }
-
-      return null
+      // Refresh token usage after successful dictionary search
+      onTokenUsageUpdate?.()
+      return data as WordLookup
     } catch (err) {
       console.error('[Dictionary] LLM error:', err)
       return null
@@ -528,73 +285,42 @@ export default function MarkdownViewer({
       ) as HTMLElement
       const sentence = spanElement ? extractSentence(spanElement) : ''
 
-      // First, try to find lemma from cache for this specific word + sentence
-      const sentenceCacheKey = language ? lemmaCacheKey(language, word, sentence) : null
-      const cachedEntry = sentenceCacheKey ? lemmaCacheRef.current.get(sentenceCacheKey) : undefined
-      if (cachedEntry) {
-        try {
-          const { lemma } = JSON.parse(cachedEntry)
-          if (wordDefinitions[lemma]) {
-            return
-          }
-        } catch {
-          console.warn('[Dictionary] Failed to parse cached value, clearing cache')
-          if (sentenceCacheKey) lemmaCacheRef.current.delete(sentenceCacheKey)
-        }
-      }
-
-      // Try to find lemma from wordToLemmaRef (if this word was mapped before)
-      const mappedLemma = wordToLemmaRef.current.get(wordSentenceKey(word, sentence))
-      if (mappedLemma && wordDefinitions[mappedLemma]) {
+      // Already looked up in this sentence, also when it was clicked as a related word
+      const key = wordSentenceKey(word, sentence)
+      if (lookups[key]) {
         return
       }
 
       // If already loading this word in this sentence, don't fetch again
-      const loadingKey = wordSentenceKey(word, sentence)
-      if (loadingWordsRef.current.has(loadingKey)) {
+      if (loadingWordsRef.current.has(key)) {
         return
       }
 
       // Mark as loading immediately (synchronous)
-      loadingWordsRef.current.add(loadingKey)
-      setLoadingWords((prev) => new Set(prev).add(loadingKey))
+      loadingWordsRef.current.add(key)
+      setLoadingWords((prev) => new Set(prev).add(key))
 
-      // Get definition and lemma from LLM using sentence context
-      const result = await getWordDefinitionFromLLM(word, sentence)
+      const lookup = await fetchLookup(word, sentence)
 
-      loadingWordsRef.current.delete(loadingKey)
+      loadingWordsRef.current.delete(key)
       setLoadingWords((prev) => {
         const next = new Set(prev)
-        next.delete(loadingKey)
+        next.delete(key)
         return next
       })
 
-      if (result) {
-        // Store definition using LEMMA as key (so different word forms with same lemma share the same definition)
-        const lemma = result.lemma || word
-        setWordDefinitions((prev) => ({
-          ...prev,
-          [lemma]: result.definition,
-        }))
-
-        // Store word -> lemma mapping (preserve lemma capitalization for German nouns)
-        wordToLemmaRef.current.set(wordSentenceKey(word, sentence), lemma)
-
-        // Store related_words mapping for all related words
-        if (result.related_words && result.related_words.length > 0) {
-          result.related_words.forEach((relatedWord) => {
-            wordToLemmaRef.current.set(wordSentenceKey(relatedWord, sentence), lemma)
-          })
+      setLookups((prev) => {
+        const next = { ...prev, [key]: lookup }
+        // The other parts of the word in this sentence (a separable verb's prefix) share the lookup
+        if (lookup) {
+          for (const relatedWord of lookup.related_words ?? []) {
+            next[wordSentenceKey(relatedWord, sentence)] = lookup
+          }
         }
-      } else {
-        // Store error using normalized word:sentence key to avoid cross-sentence contamination
-        setWordDefinitions((prev) => ({
-          ...prev,
-          [wordSentenceKey(word, sentence)]: 'Definition not found',
-        }))
-      }
+        return next
+      })
     },
-    [language, openSpanIds, wordDefinitions, loadingWords],
+    [language, openSpanIds, lookups, loadingWords],
   )
 
   // Store handleWordClick ref for event delegation (avoid stale closure)
@@ -711,8 +437,11 @@ export default function MarkdownViewer({
       el.classList.remove(CSS_CLASS.VOCAB_SAVED)
     })
 
-    // Process each vocabulary
-    vocabularies.forEach((v) => {
+    // Process each place a word was saved from in this article
+    const occurrences = cards
+      .flatMap((card) => card.occurrences)
+      .filter((o) => o.article_id === articleId)
+    occurrences.forEach((v) => {
       if (!v.span_id) return
 
       const spanId = v.span_id
@@ -791,7 +520,7 @@ export default function MarkdownViewer({
         if (!found) break // If we can't find a word, stop searching
       }
     })
-  }, [vocabularies])
+  }, [cards, articleId])
 
   // Update definition visibility when openSpanIds change
   useEffect(() => {
@@ -832,110 +561,73 @@ export default function MarkdownViewer({
       }
 
       const sentence = extractSentence(span)
-      const { meaning, displayLemma } = getWordMeaning(word, sentence)
       const loadKey = wordSentenceKey(word, sentence)
+      const lookup = lookups[loadKey]
       const isLoading = loadingWords.has(loadKey) || loadingWordsRef.current.has(loadKey)
 
-      // Only show if loading or has meaning
-      if (isLoading || meaning) {
+      // Only show if loading or looked up
+      if (isLoading || lookup !== undefined) {
         const afterWord = span.nextSibling
         const defSpan = document.createElement('span')
         defSpan.className = 'word-definition'
 
-        if (isLoading && !meaning) {
-          // Use DOM methods instead of innerHTML to prevent XSS
-          const strong = document.createElement('strong')
+        // Use DOM methods instead of innerHTML to prevent XSS
+        const strong = document.createElement('strong')
+        defSpan.appendChild(strong)
+
+        if (!lookup) {
           strong.textContent = word
-          const em = document.createElement('em')
-          em.textContent = 'Loading...'
-          defSpan.appendChild(strong)
           defSpan.appendChild(document.createTextNode(': '))
-          defSpan.appendChild(em)
-        } else if (meaning) {
-          const isInVocabulary = vocabularies.some(
-            (v) => v.lemma.toLowerCase() === displayLemma.toLowerCase(),
-          )
-          const relatedWords = getRelatedWords(word, sentence)
-
-          // Get additional fields from cache
-          const cacheKey = language ? lemmaCacheKey(language, word, sentence) : null
-          let pos: string | undefined
-          let gender: string | undefined
-          let phonetics: string | undefined
-          let conjugations:
-            | {
-                present?: string
-                past?: string
-                participle?: string
-                auxiliary?: string
-                genitive?: string
-                plural?: string
-              }
-            | undefined
-          let level: string | undefined
-          let examples: string[] | undefined
-
-          const cachedData = cacheKey ? lemmaCacheRef.current.get(cacheKey) : undefined
-          if (cachedData) {
-            try {
-              const parsedCache = JSON.parse(cachedData)
-              pos = parsedCache.pos
-              gender = parsedCache.gender
-              phonetics = parsedCache.phonetics
-              conjugations = parsedCache.conjugations
-              level = parsedCache.level
-              examples = parsedCache.examples
-            } catch {
-              // Ignore parse error
-            }
+          if (isLoading) {
+            const em = document.createElement('em')
+            em.textContent = 'Loading...'
+            defSpan.appendChild(em)
+          } else {
+            defSpan.appendChild(document.createTextNode(NOT_FOUND))
           }
-
-          // Use DOM methods instead of innerHTML to prevent XSS
-          const strong = document.createElement('strong')
-          strong.textContent = displayLemma
-          defSpan.appendChild(strong)
+        } else {
+          const meaning = meaningOf(lookup)
+          const articles = lookup.word.entries[lookup.index.entry].genders
+            .map((gender) => gender.article)
+            .join('/')
+          strong.textContent = articles ? `${articles} ${lookup.word.lemma}` : lookup.word.lemma
           defSpan.appendChild(document.createTextNode(': ' + meaning))
 
           if (articleId && onAddVocabulary) {
-            const buttonHtml = createVocabularyButtonHTML(
-              word,
-              displayLemma,
-              meaning,
-              sentence,
-              relatedWords,
-              spanId,
-              isInVocabulary,
-              pos,
-              gender,
-              phonetics,
-              conjugations,
-              level,
-              examples,
+            const saved = findSavedOccurrence(lookup, meaning)
+            const button = document.createElement('button')
+            button.className = saved ? 'vocab-btn vocab-remove' : 'vocab-btn vocab-add'
+            button.setAttribute(
+              'style',
+              `${BUTTON_STYLE} background: ${saved ? 'var(--danger)' : 'var(--vocab)'};`,
             )
-            // Create a temporary container to parse the button HTML
-            const tempDiv = document.createElement('div')
-            tempDiv.innerHTML = buttonHtml.trim() // trim() to remove leading space
-            const button = tempDiv.firstElementChild // Use firstElementChild, not firstChild
-            if (button) {
-              defSpan.appendChild(button)
+            button.title = saved ? 'Remove from vocabulary' : 'Add to vocabulary'
+            button.textContent = saved ? '−' : '+'
+            button.addEventListener('click', (e) => {
+              e.stopPropagation()
+              if (saved) {
+                handleRemoveVocabularyClick(saved.id)
+              } else {
+                handleAddVocabularyClick(lookup, word, sentence, spanId)
+              }
+            })
+            defSpan.appendChild(button)
+          }
+
+          // Wiktionary's license and the dictionary API ask for the source to be shown wherever its text is
+          const origin = lookup.word.origin
+          if (origin.source === 'api' && origin.url) {
+            const source = document.createElement('span')
+            source.className = 'word-source'
+            source.appendChild(document.createTextNode('From '))
+            source.appendChild(sourceLink(origin.url, 'Wiktionary'))
+            source.appendChild(document.createTextNode(' via '))
+            source.appendChild(sourceLink(DICTIONARY_API_URL, 'FreeDictionaryAPI.com'))
+            if (origin.license && origin.license_url) {
+              source.appendChild(document.createTextNode(' · '))
+              source.appendChild(sourceLink(origin.license_url, origin.license))
             }
-          }
-
-          const addBtn = defSpan.querySelector('.vocab-add')
-          const removeBtn = defSpan.querySelector('.vocab-remove')
-
-          if (addBtn) {
-            addBtn.addEventListener('click', (e) => {
-              e.stopPropagation()
-              handleAddVocabularyClick(e.currentTarget as HTMLElement)
-            })
-          }
-
-          if (removeBtn) {
-            removeBtn.addEventListener('click', (e) => {
-              e.stopPropagation()
-              handleRemoveVocabularyClick(e.currentTarget as HTMLElement)
-            })
+            defSpan.appendChild(source)
           }
         }
 
@@ -948,15 +640,11 @@ export default function MarkdownViewer({
     })
   }, [
     openSpanIds,
-    wordDefinitions,
+    lookups,
     loadingWords,
-    vocabularies,
     articleId,
     onAddVocabulary,
-    language,
-    getWordMeaning,
-    getRelatedWords,
-    createVocabularyButtonHTML,
+    findSavedOccurrence,
     handleAddVocabularyClick,
     handleRemoveVocabularyClick,
   ])

@@ -31,6 +31,8 @@ graph TB
         FE --> API__api_dictionary_vocabularies
         API__api_dictionary_vocabularies_id["DELETE /api/dictionary/vocabularies/[id]"]
         FE --> API__api_dictionary_vocabularies_id
+        API__api_dictionary_occurrences_id["DELETE /api/dictionary/occurrences/[id]"]
+        FE --> API__api_dictionary_occurrences_id
         API__api_dictionary_stats["GET /api/dictionary/stats"]
         FE --> API__api_dictionary_stats
         API__api_usage_me["GET /api/usage/me"]
@@ -70,7 +72,8 @@ graph TB
         subgraph Vocabulary["Vocabulary"]
             FastAPI__dictionary_vocab_post["POST /dictionary/vocabulary"]
             FastAPI__dictionary_vocab_get["GET /dictionary/vocabularies"]
-            FastAPI__dictionary_vocab_delete["DELETE /dictionary/vocabularies/{vocabulary_id}"]
+            FastAPI__dictionary_vocab_delete["DELETE /dictionary/vocabularies/{card_id}"]
+            FastAPI__dictionary_occurrence_delete["DELETE /dictionary/occurrences/{occurrence_id}"]
         end
         subgraph ArticleVocab["Articles - Vocabularies"]
             FastAPI__articles_vocabularies["GET /articles/{article_id}/vocabularies"]
@@ -284,9 +287,10 @@ generateResponse.status === 409  ← Response handling!
 
 #### Vocabulary
 
-- **POST** `/dictionary/vocabulary` - Add vocabulary word
-- **GET** `/dictionary/vocabularies` - Get aggregated vocabulary list (grouped by lemma with counts)
-- **DELETE** `/dictionary/vocabularies/{vocabulary_id}` - Delete vocabulary word
+- **POST** `/dictionary/vocabulary` - Save a looked-up word where it occurred
+- **GET** `/dictionary/vocabularies` - Get vocabulary cards (one per dictionary entry, with occurrences)
+- **DELETE** `/dictionary/vocabularies/{card_id}` - Delete a card with all its occurrences
+- **DELETE** `/dictionary/occurrences/{occurrence_id}` - Delete one occurrence
 
 Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix but are implemented in separate routers (`adapter/inbound/api/routes/dictionary.py` and `adapter/inbound/api/routes/vocabulary.py`) with different tags (`dictionary` and `vocabulary`).
 
@@ -313,10 +317,10 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 |------|------|-----------|
 | 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`); the password is too weak | `POST /articles`, `POST /auth/register` |
 | 401 | `Missing or invalid authentication token`: no token, or it is invalid, expired or for a user that no longer exists. `POST /auth/login` sends `Invalid email or password` | Every endpoint that needs a login, `POST /auth/login` |
-| 403, 404 | The article or vocabulary entry belongs to another user, or was not found | Endpoints that take an id |
+| 403, 404 | The article, vocabulary card or occurrence belongs to another user, or was not found | Endpoints that take an id |
 | 409 | The email is taken; the same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /auth/register`, `POST /articles/generate` |
 | 422 | The request does not fit its model (FastAPI's `detail` list) | Every endpoint with a body or query |
-| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary` |
+| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary`, `DELETE /dictionary/vocabularies/{card_id}`, `DELETE /dictionary/occurrences/{occurrence_id}` |
 | 502, 504 | The LLM failed (for example a wrong key), or did not answer in time | `POST /dictionary/search` |
 | 503 | The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later | Endpoints that use MongoDB, Redis or the LLM |
 
@@ -499,41 +503,11 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### GET /articles/{article_id}/vocabularies
 
-**Description**: Get vocabularies for a specific article with grammatical metadata.
+**Description**: Get the vocabulary cards of the words saved from a specific article. Each card comes with all its occurrences; keep the ones whose `article_id` is this article.
 
 **Auth**: Required (JWT) - Users can only access their own articles' vocabularies
 
-**Response** (200):
-```json
-[
-  {
-    "id": "uuid",
-    "article_id": "uuid",
-    "word": "string",
-    "lemma": "string",
-    "definition": "string",
-    "sentence": "string",
-    "language": "string",
-    "related_words": ["string"],
-    "span_id": "string",
-    "created_at": "2025-01-28T12:34:56+00:00",
-    "user_id": "uuid",
-    "pos": "noun|verb|adjective|etc",
-    "gender": "der|die|das|le|la|el|la",
-    "phonetics": "/IPA/",
-    "conjugations": {
-      "present": "string",
-      "past": "string",
-      "participle": "string",
-      "auxiliary": "string",
-      "genitive": "string",
-      "plural": "string"
-    },
-    "level": "A1|A2|B1|B2|C1|C2",
-    "examples": ["string"]
-  }
-]
-```
+**Response** (200): a list of cards, as in [GET /dictionary/vocabularies](#get-dictionaryvocabularies).
 
 ---
 
@@ -685,7 +659,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### POST /dictionary/search
 
-**Description**: Search for word definition, lemma, and grammatical metadata using a 3-step hybrid pipeline. Step 1: Lemma extraction -- German uses Stanza NLP (local, ~51ms) with a tiny LLM call for CEFR level; other languages use an LLM reduced prompt. Step 2: Free Dictionary API lookup using the extracted lemma. Step 3: LLM sense selection picks the best entry+sense+subsense from the API response using X.Y.Z format. Falls back to a full LLM prompt when the pipeline fails. Metadata (POS, phonetics, forms, gender) is extracted from the selected entry.
+**Description**: Search for word definition, lemma, and grammatical metadata using a 3-step hybrid pipeline. Step 1: Lemma extraction -- German uses Stanza NLP (local, ~51ms) with a tiny LLM call for CEFR level; other languages use an LLM reduced prompt. Step 2: Free Dictionary API lookup using the extracted lemma. Step 3: LLM sense selection picks the best entry+sense+subsense from the API response using X.Y.Z format. Falls back to a full LLM prompt when the pipeline fails.
 
 **Auth**: Required (JWT) - Prevents API abuse
 
@@ -701,98 +675,111 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 **Response** (200):
 ```json
 {
-  "lemma": "string",
-  "definition": "string",
-  "related_words": ["string"],
-  "pos": "noun|verb|adjective|adverb|etc",
-  "gender": "der|die|das|le|la|el|la (null if not applicable)",
-  "phonetics": "/IPA/ (null if not English)",
-  "conjugations": {
-    "present": "string",
-    "past": "string",
-    "participle": "string",
-    "auxiliary": "string",
-    "genitive": "string",
-    "plural": "string"
+  "word": {
+    "language": "German",
+    "lemma": "string",
+    "entries": [
+      {
+        "pos": "noun|verb|adjective|adverb|etc",
+        "genders": [{"name": "masculine", "article": "der"}],
+        "phonetics": "/IPA/ (null if not English)",
+        "forms": [{"name": "plural", "text": "string"}],
+        "senses": [
+          {
+            "definition": "string",
+            "examples": ["string"],
+            "subsenses": [{"definition": "string", "examples": ["string"]}]
+          }
+        ]
+      }
+    ],
+    "origin": {
+      "source": "api|llm",
+      "pending": false,
+      "url": "https://en.wiktionary.org/wiki/...",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    }
   },
-  "level": "A1|A2|B1|B2|C1|C2",
-  "examples": ["string"]
+  "index": {"entry": 0, "sense": 0, "subsense": null},
+  "related_words": ["string"],
+  "level": "A1|A2|B1|B2|C1|C2"
 }
 ```
 
 **Field Descriptions**:
-- `lemma`: Dictionary form of the word
-- `definition`: Context-aware definition
+- `word`: The word as the dictionary has it, with all its entries. A word spelled the same can have several entries, each with its own grammar (German Bank: plural Bänke or Banken)
+  - `lemma`: Dictionary form of the word
+  - `entries[].pos`: Part of speech (noun, verb, adjective, adverb, preposition, etc.)
+  - `entries[].gender`: Grammatical gender in gendered languages (German der/die/das, French le/la, Spanish el/la). Null if none
+  - `entries[].phonetics`: IPA pronunciation (e.g., `/hʊnt/`). **Only returned for English language lookups** due to Free Dictionary API accuracy. Null for other languages.
+  - `entries[].forms`: Word forms in the language's order: verbs present, past, participle (German also auxiliary), nouns genitive (German), plural, feminine (French, Spanish, Italian)
+  - `entries[].senses`: Every sense with its examples (up to 3) and subsenses
+  - `origin`: `source` is `api` when the word came from the Free Dictionary API (Wiktionary, CC BY-SA 4.0: show `url`, FreeDictionaryAPI.com and the license), `llm` when the LLM wrote it because the dictionary had nothing. Then the word has one entry and one sense, with no phonetics or examples
+- `index`: The meaning picked for this sentence: `word.entries[entry].senses[sense]`, or its `subsenses[subsense]` when `subsense` is set
 - `related_words`: All words in sentence belonging to this lemma (e.g., for separable verbs)
-- `pos`: Part of speech (noun, verb, adjective, adverb, preposition, etc.)
-- `gender`: Grammatical gender for nouns in gendered languages (German: der/die/das, French: le/la, Spanish: el/la)
-- `phonetics`: IPA pronunciation (e.g., `/hʊnt/`). **Only returned for English language lookups** due to Free Dictionary API accuracy. Null for other languages.
-- `conjugations`: Verb conjugations (present, past, participle, auxiliary) or noun declensions (genitive, plural). Null for other parts of speech.
 - `level`: CEFR difficulty level (A1-C2)
-- `examples`: Example sentences from Free Dictionary API showing word usage. May be empty if no examples available.
 
 ---
 
 #### POST /dictionary/vocabulary
 
-**Description**: Add a word to vocabulary list with grammatical metadata.
+**Description**: Save a looked-up word where it occurred. The word goes on the user's card for the looked-up entry, made on first save; the occurrence goes first on the card. Saving the same meaning from the same article again replaces that occurrence and keeps its id. A word the LLM wrote (not in the dictionary) has one card per part of speech and one occurrence per article on it, since the LLM writes the meaning in other words each time.
 
 **Auth**: Required (JWT)
 
 **Request**:
 ```json
 {
+  "lookup": { "...": "the POST /dictionary/search response, unchanged" },
   "article_id": "uuid",
-  "word": "string",
-  "lemma": "string",
-  "definition": "string",
+  "form": "string",
   "sentence": "string",
-  "language": "string",
-  "related_words": ["string"],
-  "span_id": "string",
-  "pos": "noun|verb|adjective|etc",
-  "gender": "der|die|das|le|la|el|la",
-  "phonetics": "/IPA/",
-  "conjugations": {
-    "present": "string",
-    "past": "string",
-    "participle": "string",
-    "auxiliary": "string",
-    "genitive": "string",
-    "plural": "string"
-  },
-  "level": "A1|A2|B1|B2|C1|C2",
-  "examples": ["string"]
+  "span_id": "string"
 }
 ```
 
-**Response** (200):
+`form` is the word as it was clicked in the sentence. The lookup's `index` must point inside its `word` (422 otherwise).
+
+**Response** (200): the card.
 ```json
 {
   "id": "uuid",
-  "article_id": "uuid",
-  "word": "string",
+  "language": "German",
   "lemma": "string",
-  "definition": "string",
-  "sentence": "string",
-  "language": "string",
-  "related_words": ["string"],
-  "span_id": "string",
-  "created_at": "2025-01-28T12:34:56+00:00",
-  "user_id": "uuid",
-  "pos": "noun|verb|adjective|etc",
-  "gender": "der|die|das|le|la|el|la",
-  "phonetics": "/IPA/",
-  "conjugations": {
-    "present": "string",
-    "past": "string",
-    "participle": "string",
-    "auxiliary": "string",
-    "genitive": "string",
-    "plural": "string"
+  "entry": {
+    "pos": "noun|verb|adjective|etc",
+    "genders": [{"name": "masculine", "article": "der"}],
+    "phonetics": "/IPA/ (null if not English)",
+    "forms": [{"name": "genitive", "text": "string"}, {"name": "plural", "text": "string"}],
+    "senses": [
+      {
+        "definition": "string",
+        "examples": ["string"],
+        "subsenses": [{"definition": "string", "examples": ["string"]}]
+      }
+    ]
   },
   "level": "A1|A2|B1|B2|C1|C2",
-  "examples": ["string"]
+  "origin": {
+    "source": "api|llm",
+    "pending": false,
+    "url": "https://en.wiktionary.org/wiki/...",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
+  },
+  "occurrences": [
+    {
+      "id": "uuid",
+      "article_id": "uuid",
+      "form": "string",
+      "sentence": "string",
+      "meaning": "string",
+      "related_words": ["string"],
+      "span_id": "string",
+      "created_at": "2025-01-28T12:34:56+00:00"
+    }
+  ]
 }
 ```
 
@@ -800,7 +787,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### GET /dictionary/vocabularies
 
-**Description**: Get aggregated vocabulary list grouped by lemma with counts and grammatical metadata.
+**Description**: Get the vocabulary cards: one per dictionary entry the user saved, most occurrences first, then by lemma.
 
 **Auth**: Required (JWT) - Returns only vocabularies owned by authenticated user
 
@@ -814,42 +801,67 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 [
   {
     "id": "uuid",
-    "article_id": "uuid",
-    "word": "string",
+    "language": "German",
     "lemma": "string",
-    "definition": "string",
-    "sentence": "string",
-    "language": "string",
-    "related_words": ["string"],
-    "span_id": "string",
-    "created_at": "2025-01-28T12:34:56+00:00",
-    "user_id": "uuid",
-    "count": 5,
-    "article_ids": ["uuid1", "uuid2", "uuid3"],
-    "pos": "noun|verb|adjective|etc",
-    "gender": "der|die|das|le|la|el|la",
-    "phonetics": "/IPA/",
-    "conjugations": {
-      "present": "string",
-      "past": "string",
-      "participle": "string",
-      "auxiliary": "string",
-      "genitive": "string",
-      "plural": "string"
+    "entry": {
+      "pos": "noun|verb|adjective|etc",
+      "genders": [{"name": "masculine", "article": "der"}],
+      "phonetics": "/IPA/ (null if not English)",
+      "forms": [{"name": "genitive", "text": "string"}, {"name": "plural", "text": "string"}],
+      "senses": [
+        {
+          "definition": "string",
+          "examples": ["string"],
+          "subsenses": [{"definition": "string", "examples": ["string"]}]
+        }
+      ]
     },
     "level": "A1|A2|B1|B2|C1|C2",
-    "examples": ["string"]
+    "origin": {
+      "source": "api|llm",
+      "pending": false,
+      "url": "https://en.wiktionary.org/wiki/...",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    "occurrences": [
+      {
+        "id": "uuid",
+        "article_id": "uuid",
+        "form": "string",
+        "sentence": "string",
+        "meaning": "string",
+        "related_words": ["string"],
+        "span_id": "string",
+        "created_at": "2025-01-28T12:34:56+00:00"
+      }
+    ]
   }
 ]
 ```
 
-**Note**: All grammatical metadata fields (`pos`, `gender`, `phonetics`, `conjugations`, `level`, `examples`) are from the most recent vocabulary entry for each lemma.
+**Note**: `entry` is the whole dictionary entry; the meanings met in articles are the occurrences' `meaning`. `occurrences` are newest first, and their number is how often the word was saved. `level` is from the first save.
 
 ---
 
-#### DELETE /dictionary/vocabularies/{vocabulary_id}
+#### DELETE /dictionary/vocabularies/{card_id}
 
-**Description**: Delete a vocabulary word.
+**Description**: Delete a vocabulary card with all its occurrences.
+
+**Auth**: Required (JWT) - Users can only delete their own vocabulary
+
+**Response** (200):
+```json
+{
+  "message": "Vocabulary deleted successfully"
+}
+```
+
+---
+
+#### DELETE /dictionary/occurrences/{occurrence_id}
+
+**Description**: Delete one occurrence of a saved word. A card left with no occurrence is deleted.
 
 **Auth**: Required (JWT) - Users can only delete their own vocabulary
 
@@ -1501,25 +1513,13 @@ async def search_word(
     # DictionaryService already holds DictionaryPort, LLMPort, NLPPort and
     # TokenUsageRepository (built in bootstrap/api.py), so only request data is passed.
     # Token usage is tracked per LLM call internally by the service
-    result = await dictionary.lookup(
+    # The WordLookup goes out as it is; the web sends it back to save the word
+    return await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
         user_id=current_user.id,
         article_id=request.article_id,
-    )
-
-    # result is a LookupResult domain object
-    return SearchResponse(
-        lemma=result.lemma,
-        definition=result.definition,
-        related_words=result.related_words,
-        pos=result.grammar.pos,
-        gender=result.grammar.gender,
-        phonetics=result.grammar.phonetics,
-        conjugations=result.grammar.conjugations,
-        level=result.level,
-        examples=result.grammar.examples,
     )
 ```
 
@@ -2059,6 +2059,8 @@ for agent_name, stats in result.get_agent_usage():
   - File: `client/apps/web/app/api/dictionary/vocabularies/route.ts`
 - **DELETE** `/api/dictionary/vocabularies/[id]`
   - File: `client/apps/web/app/api/dictionary/vocabularies/[id]/route.ts`
+- **DELETE** `/api/dictionary/occurrences/[id]`
+  - File: `client/apps/web/app/api/dictionary/occurrences/[id]/route.ts`
 - **GET** `/api/dictionary/stats`
   - File: `client/apps/web/app/api/dictionary/stats/route.ts`
 
@@ -2066,110 +2068,17 @@ for agent_name, stats in result.get_agent_usage():
 
 ## API Models
 
-### Conjugations Model
+### Vocabulary API Models
 
-**File**: `server/adapter/inbound/api/models/vocabulary.py:10-27`
+**File**: `server/adapter/inbound/api/models/vocabulary.py`
 
-**Purpose**: Store verb conjugation forms across tenses (present, past, perfect).
+The search has no response model of its own: `POST /dictionary/search` returns the domain `WordLookup` (`domain/model/vocabulary.py`), and `VocabularyRequest` takes it back as `lookup`. The web gets the word's types from it (`client/libs/types/article.ts`: `WordLookup`, `Entry`, `Sense`, `Origin`, `VocabularyCard`, `Occurrence`).
 
-**Fields**:
-```python
-class Conjugations(BaseModel):
-    present: Optional[str] = None
-    past: Optional[str] = None
-    perfect: Optional[str] = None
-```
+**`VocabularyRequest`**: `lookup` (`WordLookup`), `article_id`, `form` (the word as clicked), `sentence`, `span_id`. `WordLookup` checks that its `index` points inside its `word`, since it comes back from the web.
 
-**Special Method - `__bool__()`**:
-```python
-def __bool__(self) -> bool:
-    """Return False if all fields are None."""
-    return any(v is not None for v in (self.present, self.past, self.perfect))
-```
+**`VocabularyCardResponse`**: the domain `VocabularyCard` without `user_id`: `id`, `language`, `lemma`, `entry`, `level`, `origin`, `occurrences`. `from_card(card)` builds it.
 
-**Behavior**:
-- Returns `True` if at least one conjugation field has a value
-- Returns `False` if all fields are None (empty conjugations)
-- Enables truthiness checking: `if conjugations:` instead of explicit null checks
-
-**Usage Example**:
-```python
-# Create conjugations
-conjugations = Conjugations(present="geht", past="ging", perfect="ist gegangen")
-if conjugations:  # True - has values
-    print("Has conjugations")
-
-# Empty conjugations
-empty = Conjugations()
-if empty:  # False - all None
-    print("This won't print")
-
-# Used in field validator
-if isinstance(v, Conjugations):
-    return v.model_dump() if v else None  # Returns None for empty
-```
-
-**Benefits**:
-- Simplifies validation logic throughout codebase
-- Prevents storing empty conjugation objects in database
-- More Pythonic: `if conjugations:` vs `if conjugations.present or conjugations.past or conjugations.perfect:`
-
----
-
-### VocabularyRequest Model
-
-**File**: `server/adapter/inbound/api/models/vocabulary.py:59-87`
-
-**Purpose**: Request model for adding vocabulary with automatic type conversion.
-
-**Field Validator - `convert_conjugations()`**:
-```python
-@field_validator('conjugations', mode='before')
-@classmethod
-def convert_conjugations(cls, v):
-    """Convert Conjugations to dict, return None if empty."""
-    if v is None:
-        return None
-    if isinstance(v, Conjugations):
-        return v.model_dump() if v else None  # Uses __bool__
-    if isinstance(v, dict):
-        return v if any(v.values()) else None
-    return v
-```
-
-**Behavior**:
-- Runs before Pydantic validation (`mode='before'`)
-- Converts Conjugations model to dict for MongoDB storage
-- Returns None if conjugations object is empty (using `__bool__` check)
-- Handles both dict and Conjugations input types
-- Prevents storing empty conjugation objects: `{"present": null, "past": null, "perfect": null}` becomes `null`
-
-**Flow**:
-1. Frontend sends conjugations as dict: `{"present": "geht", "past": null, "perfect": null}`
-2. Validator checks if any values exist: `any(v.values())`
-3. Returns dict if has values, None if all null
-4. Prevents empty objects in MongoDB
-
-**Benefits**:
-- Automatic conversion from model to dict
-- No need for explicit null checks in route handlers
-- Database stores `null` instead of empty objects
-- Cleaner MongoDB documents
-
-**Example**:
-```python
-# Request with conjugations
-request = VocabularyRequest(
-    conjugations={"present": "geht", "past": "ging", "perfect": None}
-)
-# Stored as: {"present": "geht", "past": "ging"}
-
-# Request with empty conjugations
-request = VocabularyRequest(
-    conjugations={"present": None, "past": None, "perfect": None}
-)
-# Stored as: null (not an empty object)
-```
+Domain models (`ValueObject`, `Entity`) set `json_schema_serialization_defaults_required`, so a field with a default (for example `Occurrence.id`, `Origin.pending`) is required in the response schema and in the web types.
 
 ---
 
@@ -2593,17 +2502,20 @@ function ArticleDetail() {
 
 #### useVocabularyDelete
 
-Custom hook for deleting vocabulary entries.
+Custom hook for deleting saved words.
+
+**File**: `client/apps/web/hooks/useVocabularyDelete.ts`
 
 **Returns**:
 ```typescript
 {
-  deleteVocabulary: (vocabId: string) => Promise<void>
+  deleteVocabulary: (cardId: string) => Promise<void>        // a whole card, with every occurrence
+  deleteOccurrence: (occurrenceId: string) => Promise<void>  // one occurrence; the server deletes a card left with none
 }
 ```
 
 **Features**:
-- Makes DELETE request to vocabulary API
+- Makes DELETE requests to `/api/dictionary/vocabularies/[id]` and `/api/dictionary/occurrences/[id]`
 - Handles error responses with detailed messages
 - Throws errors for the caller to handle (e.g., update UI state)
 
@@ -2611,26 +2523,24 @@ Custom hook for deleting vocabulary entries.
 ```typescript
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
 
-function VocabularyList() {
-  const [vocabularies, setVocabularies] = useState<Vocabulary[]>([])
+function VocabularyPage() {
+  const [cards, setCards] = useState<VocabularyCard[]>([])
   const [error, setError] = useState<string | null>(null)
   const { deleteVocabulary } = useVocabularyDelete()
 
-  const handleDelete = async (vocabId: string) => {
+  const handleDelete = async (cardId: string) => {
     try {
-      await deleteVocabulary(vocabId)
-      // Update local state on success
-      setVocabularies(prev => prev.filter(v => v.id !== vocabId))
+      await deleteVocabulary(cardId)
+      setCards(prev => prev.filter(c => c.id !== cardId))
     } catch (error: any) {
-      // Handle error in UI
       setError(error.message)
     }
   }
 
   return (
     <div>
-      {vocabularies.map(vocab => (
-        <button onClick={() => handleDelete(vocab.id)}>Delete</button>
+      {cards.map(card => (
+        <button key={card.id} onClick={() => handleDelete(card.id)}>Delete</button>
       ))}
     </div>
   )
@@ -2716,7 +2626,7 @@ To prevent React hydration mismatches when article content changes, MarkdownView
   content={content}
   language={article?.language}
   articleId={articleId}
-  vocabularies={vocabularies}
+  cards={cards}
   onAddVocabulary={handleAddVocabulary}
 />
 ```

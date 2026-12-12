@@ -3,26 +3,27 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
+from pydantic import Field
+
 from domain.model.article import ArticleInputs
+from domain.model.base import ValueObject
 
 logger = logging.getLogger(__name__)
 
 JobStatus = Literal["queued", "running", "completed", "failed"]
 
 
-@dataclass
-class JobContext:
+class JobContext(ValueObject):
     """Typed container for job queue data. Parses and validates raw dict once."""
 
     job_id: str
     article_id: str | None
     user_id: str | None
     inputs: ArticleInputs
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     @classmethod
     def from_dict(cls, job_data: dict) -> JobContext | None:

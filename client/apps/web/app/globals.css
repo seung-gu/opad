@@ -199,6 +199,13 @@ small, .text-sm {
   color: var(--strong);
 }
 
+.word-definition .word-source {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
 /* ========================================
    Components
    ======================================== */

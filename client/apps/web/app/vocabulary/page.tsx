@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { VocabularyCount } from '@opad/libs'
+import { VocabularyCard as Card } from '@opad/libs'
 import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
 import { useAuth } from '@/contexts/AuthContext'
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
@@ -17,17 +17,16 @@ import { sortVocabularies, VOCABULARY_SORTS, type VocabularySort } from '@/lib/v
  * Vocabulary list page.
  *
  * Features:
- * - Display vocabulary words grouped by language and lemma
- * - Show word count for each lemma
- * - Display definition and sentence from most recent entry
- * - Link to all articles where word was saved
+ * - Display vocabulary cards grouped by language: one per dictionary entry of a word
+ * - Show how often each was saved
+ * - Show the entry's senses and the sentences the word was saved from, with links to their articles
  * - Requires authentication
  */
 export default function VocabularyPage() {
   const router = useRouter()
   const { isAuthenticated } = useAuth()
   const { deleteVocabulary } = useVocabularyDelete()
-  const [vocabularies, setVocabularies] = useState<VocabularyCount[]>([])
+  const [vocabularies, setVocabularies] = useState<Card[]>([])
   // Frequency matches the order the API already returns, so the default is a no-op
   const [sort, setSort] = useState<VocabularySort>('frequency')
   const [loading, setLoading] = useState(true)
@@ -49,7 +48,7 @@ export default function VocabularyPage() {
         throw new Error(errorMsg)
       }
 
-      const data: VocabularyCount[] = await response.json()
+      const data: Card[] = await response.json()
       setVocabularies(data)
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to load vocabularies'
@@ -60,11 +59,11 @@ export default function VocabularyPage() {
     }
   }, [router])
 
-  const handleDeleteVocabulary = async (vocabId: string) => {
+  const handleDeleteVocabulary = async (cardId: string) => {
     try {
-      await deleteVocabulary(vocabId)
+      await deleteVocabulary(cardId)
       // Remove from state on success
-      setVocabularies((prev) => prev.filter((v) => v.id !== vocabId))
+      setVocabularies((prev) => prev.filter((v) => v.id !== cardId))
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to delete vocabulary'
       console.error('Failed to delete vocabulary:', err)
@@ -94,7 +93,7 @@ export default function VocabularyPage() {
         acc[vocab.language].push(vocab)
         return acc
       },
-      {} as Record<string, VocabularyCount[]>,
+      {} as Record<string, Card[]>,
     )
 
     for (const language of Object.keys(groups)) {
@@ -103,8 +102,8 @@ export default function VocabularyPage() {
     return groups
   }, [vocabularies, sort])
 
-  // Calculate total and unique counts from pre-aggregated data
-  const totalCount = vocabularies.reduce((sum, v) => sum + v.count, 0)
+  // Calculate total and unique counts from the cards
+  const totalCount = vocabularies.reduce((sum, v) => sum + v.occurrences.length, 0)
   const uniqueCount = vocabularies.length
 
   return (
@@ -168,31 +167,17 @@ export default function VocabularyPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                     <h2 className="font-serif text-[22px] text-text-strong">{language}</h2>
                     <span className="text-[12px] text-text-dim">
-                      {groups.reduce((sum, g) => sum + g.count, 0)} saved · {groups.length} unique
+                      {groups.reduce((sum, g) => sum + g.occurrences.length, 0)} saved ·{' '}
+                      {groups.length} unique
                     </span>
                   </div>
 
                   <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {groups.map((group) => (
+                    {groups.map((card) => (
                       <VocabularyCard
-                        key={`${group.language}-${group.lemma}`}
-                        id={group.id}
-                        lemma={group.lemma}
-                        word={group.word}
-                        definition={group.definition}
-                        sentence={group.sentence}
-                        gender={group.gender}
-                        phonetics={group.phonetics}
-                        pos={group.pos}
-                        level={group.level}
-                        conjugations={group.conjugations}
-                        examples={group.examples}
-                        count={group.count}
-                        articleId={group.article_id}
-                        createdAt={group.created_at}
-                        variant="card"
-                        showArticleLink
-                        onDelete={handleDeleteVocabulary}
+                        key={card.id}
+                        card={card}
+                        onDelete={() => handleDeleteVocabulary(card.id)}
                       />
                     ))}
                   </div>

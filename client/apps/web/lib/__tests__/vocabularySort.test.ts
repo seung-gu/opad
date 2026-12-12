@@ -3,25 +3,32 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { VocabularyCount } from '@opad/libs'
+import { VocabularyCard } from '@opad/libs'
 import { sortVocabularies } from '../vocabularySort'
 
-function entry(lemma: string, count: number, created_at: string): VocabularyCount {
+// A card saved count times, the newest at created_at
+function entry(lemma: string, count: number, created_at: string): VocabularyCard {
+  const occurrences = Array.from({ length: count }, (_, i) => ({
+    id: `${lemma}-${i}`,
+    article_id: 'a1',
+    form: lemma,
+    sentence: 's',
+    meaning: 'd',
+    related_words: null,
+    span_id: null,
+    created_at,
+  }))
   return {
     id: lemma,
-    article_id: 'a1',
-    article_ids: ['a1'],
-    word: lemma,
-    lemma,
-    definition: 'd',
-    sentence: 's',
     language: 'German',
-    created_at,
-    count,
-  } as VocabularyCount
+    lemma,
+    entry: { pos: 'noun', genders: [], phonetics: null, forms: [], senses: [] },
+    origin: { source: 'api', pending: false, url: null, license: null, license_url: null },
+    occurrences,
+  }
 }
 
-const ENTRIES: VocabularyCount[] = [
+const ENTRIES: VocabularyCard[] = [
   entry('Zeitung', 1, '2026-01-03T00:00:00Z'),
   entry('Abend', 5, '2026-01-01T00:00:00Z'),
   entry('Übung', 5, '2026-01-02T00:00:00Z'),

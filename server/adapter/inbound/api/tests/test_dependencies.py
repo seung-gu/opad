@@ -19,6 +19,7 @@ from adapter.inbound.api.dependencies import (
     get_auth_service,
     get_dictionary_service,
     get_publish_service,
+    get_vocabulary_service,
 )
 from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 
@@ -102,6 +103,7 @@ SERVICE_GETTERS = [
     (get_dictionary_service, "build_dictionary_service"),
     (get_article_submission_service, "build_article_submission_service"),
     (get_publish_service, "build_publish_service"),
+    (get_vocabulary_service, "build_vocabulary_service"),
 ]
 
 

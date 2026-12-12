@@ -16,9 +16,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from adapter.outbound.free_dictionary import FreeDictionaryAdapter
+from adapter.outbound.free_dictionary.client import FreeDictionaryAdapter
 from adapter.outbound.litellm import LiteLLMAdapter
-from adapter.outbound.mongodb.connection import get_mongodb_client
+from adapter.outbound.mongodb.connection import (
+    OCCURRENCES_COLLECTION_NAME,
+    VOCABULARY_CARDS_COLLECTION_NAME,
+    get_mongodb_client,
+)
 
 _llm = LiteLLMAdapter()
 _dict_adapter = FreeDictionaryAdapter()
@@ -37,10 +41,22 @@ def get_random_vocabularies(count: int = 10) -> list[dict]:
 
     db = client["opad"]
 
-    # sentence가 있는 데이터만 가져오기
+    # Occurrences with a sentence, each with its card's language
     all_vocabs = list(
-        db.vocabularies.find(
-            {"sentence": {"$exists": True, "$nin": [None, ""]}, "word": {"$exists": True, "$nin": [None, ""]}}
+        db[OCCURRENCES_COLLECTION_NAME].aggregate(
+            [
+                {"$match": {"sentence": {"$nin": [None, ""]}, "form": {"$nin": [None, ""]}}},
+                {
+                    "$lookup": {
+                        "from": VOCABULARY_CARDS_COLLECTION_NAME,
+                        "localField": "card_id",
+                        "foreignField": "_id",
+                        "as": "card",
+                    }
+                },
+                {"$unwind": "$card"},
+                {"$project": {"word": "$form", "sentence": 1, "language": "$card.language"}},
+            ]
         )
     )
 
@@ -87,19 +103,18 @@ async def test_hybrid_lookup(vocab: dict) -> dict:
     # Step 2: Free Dictionary API call
     api_start = time.time()
     try:
-        entries = await _dict_adapter.fetch(lemma, language)
+        found = await _dict_adapter.fetch(lemma, language)
         api_time = time.time() - api_start
 
         result["api_time"] = api_time
-        if entries:
-            entry = entries[0]
-            senses = entry.get("senses", [])
+        if found:
+            entry = found.entries[0]
             result["api_result"] = {
-                "definition": senses[0].get("definition", "") if senses else "",
-                "pos": entry.get("partOfSpeech"),
-                "gender": None,
-                "phonetics": None,
-                "forms": None,
+                "definition": entry.senses[0].definition,
+                "pos": entry.pos,
+                "gender": [gender.article for gender in entry.genders],
+                "phonetics": entry.phonetics,
+                "forms": {form.name: form.text for form in entry.forms} or None,
             }
         else:
             result["api_result"] = None
