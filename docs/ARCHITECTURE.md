@@ -1961,7 +1961,7 @@ Consistent empty state display:
 
 #### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
 Shows one vocabulary card in two layouts:
-- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, every sense and subsense of the entry with the ones met in articles marked, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line.
+- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line in small, faint type.
 - **List row** (article page, with `occurrence`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
 - The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 
