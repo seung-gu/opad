@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { getLevelColor } from '@/lib/styleHelpers'
-import { Entry, Occurrence, Origin, VocabularyCard as Card } from '@opad/libs'
+import { Entry, Occurrence, Origin, Sense, VocabularyCard as Card } from '@opad/libs'
 
 export interface VocabularyCardProps {
   card: Card
@@ -55,9 +55,9 @@ function Attribution({ origin }: Readonly<{ origin: Origin }>) {
     return null
   }
   return (
-    <p className="mt-2 text-[11px] text-text-dim">
+    <p className="mt-auto pt-2 text-[8px] text-text-dim opacity-60">
       From{' '}
-      <a href={origin.url} target="_blank" rel="noopener noreferrer" className="underline">
+      <a href={origin.url} target="_blank" rel="noopener noreferrer" className="hover:underline">
         Wiktionary
       </a>{' '}
       via{' '}
@@ -65,7 +65,7 @@ function Attribution({ origin }: Readonly<{ origin: Origin }>) {
         href="https://freedictionaryapi.com"
         target="_blank"
         rel="noopener noreferrer"
-        className="underline"
+        className="hover:underline"
       >
         FreeDictionaryAPI.com
       </a>
@@ -76,13 +76,97 @@ function Attribution({ origin }: Readonly<{ origin: Origin }>) {
             href={origin.license_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline"
+            className="hover:underline"
           >
             {origin.license}
           </a>
         </>
       )}
     </p>
+  )
+}
+
+// Whether a sense, or one of its subsenses, was met in a sentence
+function isMet(sense: Sense, meanings: Set<string>): boolean {
+  return (
+    meanings.has(sense.definition) || sense.subsenses.some((sub) => meanings.has(sub.definition))
+  )
+}
+
+function definitionClass(definition: string, meanings: Set<string>): string {
+  return meanings.has(definition) ? 'text-foreground' : 'text-text-dim'
+}
+
+// A sense numbered as in the dictionary, with its subsenses (all, or only the ones met)
+function SenseItem({
+  sense,
+  number,
+  meanings,
+  showAll,
+}: Readonly<{ sense: Sense; number: number; meanings: Set<string>; showAll: boolean }>) {
+  const subsenses = sense.subsenses
+    .map((sub, i) => ({ sub, number: i + 1 }))
+    .filter(({ sub }) => showAll || meanings.has(sub.definition))
+  return (
+    <li value={number} className={definitionClass(sense.definition, meanings)}>
+      {sense.definition}
+      {subsenses.length > 0 && (
+        <ol className="mt-0.5 list-[lower-alpha] space-y-0.5 pl-5">
+          {subsenses.map(({ sub, number }) => (
+            <li key={number} value={number} className={definitionClass(sub.definition, meanings)}>
+              {sub.definition}
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  )
+}
+
+// The senses met in a sentence; the other senses behind a button
+function SenseList({ senses, meanings }: Readonly<{ senses: Sense[]; meanings: Set<string> }>) {
+  const [expanded, setExpanded] = useState(false)
+  // An LLM card keeps the first meaning it was saved with; once that occurrence is removed,
+  // no sense is met, and all are shown
+  const anyMet = senses.some((sense) => isMet(sense, meanings))
+  const showAll = expanded || !anyMet
+  // Numbered before the filter, so that a sense keeps its number in the dictionary
+  const shown = senses
+    .map((sense, i) => ({ sense, number: i + 1 }))
+    .filter(({ sense }) => showAll || isMet(sense, meanings))
+
+  let hiddenCount = 0
+  for (const sense of senses) {
+    if (isMet(sense, meanings)) {
+      hiddenCount += sense.subsenses.filter((sub) => !meanings.has(sub.definition)).length
+    } else {
+      hiddenCount += 1 + sense.subsenses.length
+    }
+  }
+
+  return (
+    <>
+      <ol className="mt-1 list-decimal space-y-1 pl-5 text-[14px]">
+        {shown.map(({ sense, number }) => (
+          <SenseItem
+            key={number}
+            sense={sense}
+            number={number}
+            meanings={meanings}
+            showAll={showAll}
+          />
+        ))}
+      </ol>
+      {anyMet && hiddenCount > 0 && (
+        <button
+          type="button"
+          className="mt-1 text-[12px] text-accent hover:opacity-80"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? 'Other senses −' : `Other senses (${hiddenCount}) +`}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -145,35 +229,14 @@ export default function VocabularyCard({
     </button>
   )
 
-  // Grid card used on the vocabulary page: every sense of the entry, the ones met in a sentence
-  // marked, and every place the word occurred with what it means there
+  // Grid card used on the vocabulary page: the senses met in a sentence, the other senses of the
+  // entry behind a button, and every place the word occurred with what it means there
   if (!occurrence) {
     const meanings = new Set(card.occurrences.map((o) => o.meaning))
     const cardDetails = (
       <>
         {forms && <p className="text-[12px] text-text-dim">{forms}</p>}
-        <ol className="mt-1 list-decimal space-y-1 pl-5 text-[14px]">
-          {entry.senses.map((sense) => (
-            <li
-              key={sense.definition}
-              className={meanings.has(sense.definition) ? 'text-foreground' : 'text-text-dim'}
-            >
-              {sense.definition}
-              {sense.subsenses.length > 0 && (
-                <ul className="mt-0.5 list-[lower-alpha] space-y-0.5 pl-5">
-                  {sense.subsenses.map((sub) => (
-                    <li
-                      key={sub.definition}
-                      className={meanings.has(sub.definition) ? 'text-foreground' : 'text-text-dim'}
-                    >
-                      {sub.definition}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
+        <SenseList senses={entry.senses} meanings={meanings} />
         <div className="mt-1.5">
           {examplesButton}
           {examplesExpanded && (

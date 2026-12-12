@@ -202,8 +202,13 @@ small, .text-sm {
 .word-definition .word-source {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 8px;
   color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.word-definition .word-source a:hover {
+  text-decoration: underline;
 }
 
 /* ========================================

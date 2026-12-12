@@ -228,7 +228,7 @@ Queue: opad:jobs (List)
 - **Vocabulary 저장** (`vocabulary_cards`, `vocabulary_occurrences` 컬렉션)
   - `vocabulary_cards`: 단어장 카드 한 장 = 사전의 entry 하나 (품사, 성, 발음, 변화형, sense와 subsense 전부), level, 출처(`origin`). 사용자·언어·lemma·품사·첫 sense 정의마다 하나
   - `vocabulary_occurrences`: 단어가 나온 곳 하나. `card_id`, 어느 글의 어느 문장, 문장에 나온 형태(`form`), 이 문장에서의 뜻(`meaning`), `related_words`, `span_id`
-  - 단어장 목록은 카드마다 나온 곳을 붙여 보여 준다 (나온 횟수, lemma 순). 옛 `vocabularies`는 `scripts/migrate_vocabulary_collections.py`로 옮겨 적는다
+  - 단어장 목록은 카드마다 나온 곳을 붙여 보여 준다 (나온 횟수, lemma 순)
 
 - **Token Usage 추적** (`token_usage` 컬렉션)
   - LLM API 호출 시 토큰 사용량 및 비용 추적
@@ -1114,7 +1114,6 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 - Saving the same meaning from the same article again replaces that occurrence (new sentence and `span_id`, same id).
 - A word the LLM wrote (not in the dictionary) gets one card per part of speech: the LLM writes its meaning in other words each time, so the first sense cannot tell its cards apart. For the same reason such a card keeps one occurrence per article, and the popup shows the word as saved when that card has an occurrence from the article.
 - `origin.source`: `api` when the entry came from the Free Dictionary API (Wiktionary, CC BY-SA; the web shows Wiktionary, FreeDictionaryAPI.com and the license, as both ask), `llm` when the full-LLM fallback wrote it. `pending`: moved-over saves whose definition was not found in the dictionary, to be looked up again later.
-- `scripts/migrate_vocabulary_collections.py` moves the old one-collection `vocabularies` into these two. The old collection is only read and left as it is. It stops before writing anything when the dictionary fails for a reason other than 404 (its limit is 1,000 requests per hour per IP), and matches old definitions that the old popup cut off at the first `"`.
 
 ### Vocabulary-Aware Generation Flow
 1. User saves vocabulary words from articles (POST /dictionary/vocabulary)
@@ -1962,7 +1961,7 @@ Consistent empty state display:
 
 #### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
 Shows one vocabulary card in two layouts:
-- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, every sense and subsense of the entry with the ones met in articles marked, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line.
+- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line in small, faint type.
 - **List row** (article page, with `occurrence`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
 - The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 
