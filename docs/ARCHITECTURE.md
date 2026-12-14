@@ -225,10 +225,10 @@ Queue: opad:jobs (List)
   - 중복 체크 (24시간 내 동일 입력 파라미터)
   - Article 조회 및 리스트
 
-- **Vocabulary 저장** (`vocabulary_cards`, `vocabulary_occurrences` 컬렉션)
-  - `vocabulary_cards`: 단어장 카드 한 장 = 사전의 entry 하나 (품사, 성, 발음, 변화형, sense와 subsense 전부), level, 출처(`origin`). 사용자·언어·lemma·품사·첫 sense 정의마다 하나
-  - `vocabulary_occurrences`: 단어가 나온 곳 하나. `card_id`, 어느 글의 어느 문장, 문장에 나온 형태(`form`), 이 문장에서의 뜻(`meaning`), `related_words`, `span_id`
-  - 단어장 목록은 카드마다 나온 곳을 붙여 보여 준다 (나온 횟수, lemma 순)
+- **Vocabulary 저장** (`saved_words` 컬렉션)
+  - 저장한 자리 하나에 문서 하나. 어느 글의 어느 자리(`article_id`, `span_id`), 문장에 나온 형태(`form`), 문장, lemma, 사전의 entry 하나 (품사, 성, 발음, 변화형, sense와 subsense 전부), 이 문장에서의 뜻(`sense`, `subsense`), `related_words`, level, 출처(`origin`)
+  - 한 자리(사용자, 글, `span_id`)에 하나만 둔다. 같은 자리를 다시 저장하면 덮어쓴다
+  - 카드는 저장하지 않는다. 단어장 목록을 읽을 때 entry가 같은 문서를 한 카드로 묶는다 (저장한 횟수, lemma 순)
 
 - **Token Usage 추적** (`token_usage` 컬렉션)
   - LLM API 호출 시 토큰 사용량 및 비용 추적
@@ -322,7 +322,7 @@ API Service (FastAPI :8001)        Worker Service
 
 Domain
   Article (+ SourceInfo, GenerationResult) / ArticleInputs / Articles / Guide (+ Rule, CheckResult)
-  JobContext / CEFRLevel / LLMCallResult / TokenUsage / VocabularyCard / Word / Errors
+  JobContext / CEFRLevel / LLMCallResult / TokenUsage / SavedWord / VocabularyCard / Word / Errors
 
 Outbound Ports (Protocol)
   LLMPort / DictionaryPort / NLPPort / JobQueuePort / ArticleGeneratorPort
@@ -376,11 +376,11 @@ The word, as the dictionary has it (values; list fields are tuples):
 - **`Word`** — `language`, `lemma`, `entries`, `origin`. A word spelled the same can have several entries (Bank: plural Bänke or Banken; See: der or die), each with its own grammar.
 - **`Entry`** — `pos`, `genders` (the language's `Gender`s; a noun can take more than one, e.g. der/die/das Joghurt), `phonetics`, `forms` (`Form(name, text)`, names from the language's `forms`), `senses`.
 - **`Sense`** — `definition`, `examples`, `subsenses`. **`Subsense`** — `definition`, `examples`.
-- **`Origin`** — `source` (`api`: the dictionary, Wiktionary, CC BY-SA; `llm`: written by the LLM because the dictionary had nothing), `pending` (to be looked up again), `url`, `license`, `license_url`. The web shows the source wherever the dictionary's text is shown.
+- **`Origin`** — `source` (`api`: the dictionary, Wiktionary, CC BY-SA; `llm`: written by the LLM because the dictionary had nothing), `url`, `license`, `license_url`. The web shows the source wherever the dictionary's text is shown.
 
-The learner's vocabulary (aggregate; one repository):
-- **`VocabularyCard`** — entity: one entry of a word in a learner's vocabulary. `user_id`, `language`, `lemma`, `entry`, `level` (when first saved), `origin`, `occurrences` (newest first). `matches(entry, origin)`: same `pos` and same first sense definition (the dictionary gives entries no id). Two entries the LLM wrote match on `pos` alone, since the LLM writes the meaning in other words each time. `add(occurrence)`: the same meaning from the same article replaces the one saved before, keeping its id; on a card the LLM wrote, any occurrence from the same article (`find_occurrence`). `remove(occurrence_id)`, `check_ownership()` (raises `PermissionDeniedError`), `count`.
-- **`Occurrence`** — entity: a place the word occurred. `article_id`, `form` (as written in the sentence), `sentence`, `meaning` (the sense or subsense definition picked for this sentence), `related_words`, `span_id`, `created_at`.
+The learner's vocabulary (one repository, of saved words):
+- **`SavedWord`** — entity: a word a learner saved, at the place it occurred. `user_id`, `language`, `article_id`, `span_id`, `form` (as written in the sentence), `sentence`, `lemma`, `entry`, `sense` and `subsense` (the definitions picked for this sentence; `subsense` only when one was picked), `related_words`, `level`, `origin`, `created_at`. One per place: `(user_id, article_id, span_id)`. `meaning`: the subsense when it has one, else the sense. `card_key(unit)`: what tells its card from the others: language, lemma, `pos`, the origin's source and the entry's first sense definition (the dictionary gives entries no id), and for the `sense` unit its sense too. The words the LLM wrote are one card per `pos`, since the LLM writes the meaning in other words each time. `check_ownership()` raises `PermissionDeniedError`.
+- **`VocabularyCard`** — value, made when the vocabulary is read and never stored: the saved words with the same `card_key`, newest first. `entry` and `origin` are those of the newest word, `level` that of the oldest, and `id` the id of the oldest (the id of any of its words tells the card). `group_cards(words, unit)` makes the cards; the unit is `entry` (the default) or `sense`.
 
 What a lookup returns (values, next to `Word`; `DictionaryServicePort.lookup()` returns a `WordLookup`):
 - **`MeaningIndex`** — `entry`, `sense`, `subsense` (or `None`): the LLM's answer "1.0.2".
@@ -421,7 +421,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 | `ArticleRejectedError` | 400 | An article to publish failed the publish checks; carries `issues` |
 | `EnqueueError` | 503 | Redis queue failure during article submission |
 
-Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `VocabularyCard.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
+Domain models and services raise these exceptions; route handlers catch and map to HTTP status codes. For example, `SavedWord.check_ownership()` raises `PermissionDeniedError`, which the vocabulary route catches and maps to HTTP 403.
 
 #### HTTP Error Responses (`adapter/inbound/api/error.py`)
 
@@ -444,7 +444,7 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
-| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> VocabularyCard`, `find_cards(user_id, language=None, article_id=None, skip=0, limit=100)`, `delete(user_id, card_id)`, `remove_occurrence(user_id, occurrence_id)`, `find_known_words(user_id, language, level) -> list[str]` |
+| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> SavedWord`, `find_words(user_id, article_id)`, `find_cards(user_id, language=None, unit="entry", skip=0, limit=100)`, `delete_word(user_id, word_id)`, `delete_card(user_id, card_id, unit="entry")`, `find_known_words(user_id, language, level) -> list[str]` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -466,7 +466,7 @@ Ports and repositories go into the constructor, so the methods take only request
 |------|------|---------|-------------|
 | `ArticleRepository` | `port/outbound/repository/article.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
 | `UserRepository` | `port/outbound/repository/user.py` | User CRUD + login tracking. | `create()`, `get_by_email()`, `get_by_id()`, `update_last_login()` |
-| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Vocabulary cards, each saved and loaded whole with its occurrences, + aggregate queries. | `save()`, `get()`, `get_by_occurrence()`, `find_by_lemma()`, `delete()`, `find_cards()`, `find_lemmas()` |
+| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Saved words, one per place, + aggregate queries. Cards are not stored. | `save()`, `get()`, `get_at()`, `find()`, `delete()`, `find_lemmas()` |
 | `TokenUsageRepository` | `port/outbound/repository/token_usage.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
 
 `MongoVocabularyRepository` satisfies `VocabularyRepository` via duck typing. The API routes go through `VocabularyService`; the Worker uses `VocabularyService.find_known_words()` (backed by `find_lemmas()`) for vocabulary-aware article generation.
@@ -485,7 +485,7 @@ All MongoDB adapters follow the same pattern:
 |---------|------|------------|-------------|
 | `MongoArticleRepository` | `article_repository.py` | `articles` | `Article` |
 | `MongoUserRepository` | `user_repository.py` | `users` | `User` |
-| `MongoVocabularyRepository` | `vocabulary_repository.py` | `vocabulary_cards`, `vocabulary_occurrences` | `VocabularyCard` (with its `Occurrence`s) |
+| `MongoVocabularyRepository` | `vocabulary_repository.py` | `saved_words` | `SavedWord` |
 | `MongoTokenUsageRepository` | `token_usage_repository.py` | `token_usage` | `TokenUsage` |
 
 **Shared utilities in `adapter/outbound/mongodb/`:**
@@ -763,28 +763,28 @@ Note: the response is the `WordLookup` as it is: the whole word with all its ent
 
 #### Vocabulary API (`server/adapter/inbound/api/routes/vocabulary.py`)
 
-Vocabulary endpoints are in a separate router from dictionary search. The routes call `VocabularyService`, which keeps the save rules (find the user's card whose entry `matches` the looked-up entry or start one, then `card.add(occurrence)`) and the ownership check on delete. Responses are the card as it is, without `user_id`:
+Vocabulary endpoints are in a separate router from dictionary search. The routes call `VocabularyService`, which keeps the save rule (one saved word per place: the word saved at the same `(user, article, span_id)` before is replaced, keeping its id), makes the cards with `group_cards`, and checks ownership on delete. A saved word is returned as it is, without `user_id`; a card has the word once (`lemma`, `entry`, `level`, `origin`) and its saved `words` without it:
 
 ```python
 router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 
-@router.post("/vocabulary", response_model=VocabularyCardResponse)
+@router.post("/vocabulary", response_model=SavedWordResponse)
 async def add_vocabulary(request: VocabularyRequest, ...): ...
-    # request: lookup (the search response as it came), article_id, form, sentence, span_id
-    # returns the card, this occurrence first
+    # request: lookup (the search response as it came), article_id, form, sentence, span_id (required)
+    # returns the saved word
+
+@router.delete("/vocabulary/{word_id}")
+async def delete_vocabulary_word(...): ...  # one saved word
 
 @router.get("/vocabularies", response_model=list[VocabularyCardResponse])
-async def get_vocabularies_list(...): ...  # cards, most occurrences first
+async def get_vocabularies_list(...): ...  # cards, one per entry of a word, most saved first
 
 @router.delete("/vocabularies/{card_id}")
-async def delete_vocabulary_card(...): ...  # the card and all its occurrences
-
-@router.delete("/occurrences/{occurrence_id}")
-async def delete_occurrence(...): ...  # one occurrence; a card left with none is deleted
+async def delete_vocabulary_card(...): ...  # every saved word of the card; card_id is the id of one of them
 # NotFoundError -> 404, PermissionDeniedError -> 403, DomainError (store failed) -> 500
 ```
 
-`GET /articles/{article_id}/vocabularies` returns the cards that occurred in that article, each with all its occurrences; the web keeps the ones from the article.
+`GET /articles/{article_id}/vocabularies` returns the words saved from that article (`SavedWordResponse`), newest first, each with its own entry.
 
 #### Token Usage API Endpoints (`server/adapter/inbound/api/routes/usage.py`)
 
@@ -1047,27 +1047,31 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 - **Auth**: Required (JWT) to prevent API abuse
 
 #### 2. Vocabulary Storage
-- **POST /dictionary/vocabulary**: Save a looked-up word. The request carries the `lookup` from the search response, `article_id`, the `form` clicked, `sentence`, `span_id`. Returns the card
-- **GET /dictionary/vocabularies**: Get the vocabulary cards, one per dictionary entry, each with its occurrences
-- **DELETE /dictionary/vocabularies/{card_id}**: Delete a card and all its occurrences
-- **DELETE /dictionary/occurrences/{occurrence_id}**: Delete one occurrence; a card left with none is deleted
+- **POST /dictionary/vocabulary**: Save a looked-up word at its place. The request carries the `lookup` from the search response, `article_id`, the `form` clicked, `sentence`, `span_id`. Returns the saved word
+- **DELETE /dictionary/vocabulary/{word_id}**: Delete one saved word
+- **GET /dictionary/vocabularies**: Get the vocabulary cards, one per dictionary entry, each with its saved words
+- **DELETE /dictionary/vocabularies/{card_id}**: Delete a card: every saved word in it
 - **Auth**: All vocabulary operations require authentication and are user-specific
 
 #### 3. Article-Specific Vocabularies
-- **GET /articles/{article_id}/vocabularies**: Get the cards that occurred in a specific article, each with all its occurrences
+- **GET /articles/{article_id}/vocabularies**: Get the words saved from a specific article
 - **Auth**: Users can only access vocabularies from their own articles
 
 ### Data Model
 
-#### Vocabulary Collections (MongoDB)
+#### Vocabulary Collection (MongoDB)
 
 ```json
-// vocabulary_cards: one dictionary entry in a learner's vocabulary.
-// Unique on (user_id, language, lemma, entry.pos, definition)
+// saved_words: one place a learner saved a word.
+// Unique on (user_id, article_id, span_id) for the documents with a span_id; indexed by (user_id, language, lemma)
 {
   "_id": "uuid",
   "user_id": "uuid",
   "language": "German",
+  "article_id": "uuid",
+  "span_id": "vocab-37",              // the word's place in the article; null only on words saved before spans had ids
+  "form": "Zug",                      // as written in the sentence
+  "sentence": "Der Zug fährt ab.",
   "lemma": "Zug",
   "entry": {
     "pos": "noun",
@@ -1082,38 +1086,25 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
       }
     ]
   },
-  "definition": "procession (...)",   // the first sense's definition, for the unique index
-  "level": "B1",                      // CEFR, when first saved
+  "sense": "procession (...)",        // the definition of the sense picked for this sentence
+  "subsense": "train (multiple vehicles ...)",   // the definition of its subsense, when one was picked; else null
+  "related_words": ["Zug"],           // all parts in the sentence (e.g. separable verbs)
+  "level": "B1",                      // CEFR
   "origin": {
     "source": "api",                  // api | llm
-    "pending": false,                 // true: to be looked up again
     "url": "https://en.wiktionary.org/wiki/Zug",
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
-  }
-}
-
-// vocabulary_occurrences: one place the word occurred.
-// Indexed by card_id and (user_id, article_id)
-{
-  "_id": "uuid",
-  "card_id": "uuid",
-  "user_id": "uuid",
-  "article_id": "uuid",
-  "form": "Zug",                      // as written in the sentence
-  "sentence": "Der Zug fährt ab.",
-  "meaning": "train (multiple vehicles ...)",   // the sense or subsense picked for this sentence
-  "related_words": ["Zug"],           // all parts in the sentence (e.g. separable verbs)
-  "span_id": "string",
+  },
   "created_at": "datetime"
 }
 ```
 
-- A card is one entry of the dictionary, because grammar belongs to an entry: Bank (bench, plural Bänke) and Bank (bank, plural Banken) are two cards.
-- A card is created only when saved. The LLM may pick a subsense; it stays in the card's entry, and the pick is kept on the occurrence as `meaning`.
-- Saving the same meaning from the same article again replaces that occurrence (new sentence and `span_id`, same id).
-- A word the LLM wrote (not in the dictionary) gets one card per part of speech: the LLM writes its meaning in other words each time, so the first sense cannot tell its cards apart. For the same reason such a card keeps one occurrence per article, and the popup shows the word as saved when that card has an occurrence from the article.
-- `origin.source`: `api` when the entry came from the Free Dictionary API (Wiktionary, CC BY-SA; the web shows Wiktionary, FreeDictionaryAPI.com and the license, as both ask), `llm` when the full-LLM fallback wrote it. `pending`: moved-over saves whose definition was not found in the dictionary, to be looked up again later.
+- A place holds one saved word: saving at the same `(user_id, article_id, span_id)` again replaces it, keeping its id. The same sense saved from two sentences of an article is two saved words, and both places are highlighted.
+- Each saved word carries the one entry picked for it, as the dictionary had it then. The collection is not a dictionary cache: a lookup always asks the dictionary.
+- Cards are made when the vocabulary is read, not stored. A card is one entry of the dictionary, because grammar belongs to an entry: Bank (bench, plural Bänke) and Bank (bank, plural Banken) are two cards. The saved words of an entry are told by language, lemma, part of speech and the entry's first sense definition; the card shows the entry of its newest word and the level of its oldest. The grouping can also be by sense (`unit="sense"`): a subsense stays on its sense's card.
+- A word the LLM wrote (not in the dictionary) is on one card per part of speech: the LLM writes its meaning in other words each time, so the first sense cannot tell its cards apart.
+- `origin.source`: `api` when the entry came from the Free Dictionary API (Wiktionary, CC BY-SA; the web shows Wiktionary, FreeDictionaryAPI.com and the license, as both ask), `llm` when the full-LLM fallback wrote it.
 
 ### Vocabulary-Aware Generation Flow
 1. User saves vocabulary words from articles (POST /dictionary/vocabulary)
@@ -1307,7 +1298,7 @@ opad/
 │   │       ├── base.py          # ValueObject, Entity
 │   │       ├── language.py      # Language VO (code, genders, forms, reflexive patterns, strip_reflexive())
 │   │       ├── user.py          # User
-│   │       ├── vocabulary.py    # Word, Entry, Sense, Subsense, Form, Origin, VocabularyCard, Occurrence
+│   │       ├── vocabulary.py    # Word, Entry, Sense, Subsense, Form, Origin, SavedWord, VocabularyCard
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
 │   │       ├── guide.py         # Guide, Rule, CheckResult (writing rules: guide text and checks)
 │   │       └── errors.py        # DomainError, NotFoundError, PermissionDeniedError, DuplicateError, ValidationError, ArticleRejectedError
@@ -1726,7 +1717,7 @@ Free Dictionary API
     +---> examples (array of sentences)
     |
     v
-WordLookup --> VocabularyRequest --> vocabulary_cards
+WordLookup --> VocabularyRequest --> saved_words
 ```
 
 **Phonetics Restrictions**:
@@ -1807,7 +1798,7 @@ Token usage is tracked for all dictionary searches:
       },
       {"pos": "verb", "forms": [{"name": "past", "text": "hängte ab"}, "..."], "senses": [{"definition": "(transitive) to take down", "...": "..."}, "..."]}
     ],
-    "origin": {"source": "api", "pending": false, "url": "https://en.wiktionary.org/wiki/abhängen", "license": "CC BY-SA 4.0", "license_url": "..."}
+    "origin": {"source": "api", "url": "https://en.wiktionary.org/wiki/abhängen", "license": "CC BY-SA 4.0", "license_url": "..."}
   },
   "index": {"entry": 0, "sense": 0, "subsense": null},
   "related_words": ["hängt", "ab"],
@@ -1921,8 +1912,8 @@ Job status polling with automatic interval management:
 
 #### useVocabularyDelete
 Deleting saved words with error handling:
-- `deleteVocabulary(cardId)`: a whole card (vocabulary page)
-- `deleteOccurrence(occurrenceId)`: one place the word occurred (article page); the server deletes a card left with none
+- `deleteVocabulary(cardId)`: a whole card, with every saved word in it (vocabulary page)
+- `deleteWord(wordId)`: one saved word (article page)
 - Detailed error messages; throws errors for caller to handle
 
 ### Reusable Components
@@ -1961,13 +1952,13 @@ Consistent empty state display:
 
 #### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
 Shows one vocabulary card in two layouts:
-- **Grid card** (vocabulary page, no `occurrence`): the headword with its article and IPA phonetics, POS, CEFR level and occurrence count, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the occurrences (the meaning in that sentence, the sentence, "View in article", date), and the source line in small, faint type.
-- **List row** (article page, with `occurrence`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
+- **Grid card** (vocabulary page, `card`): the headword with its article and IPA phonetics, POS, CEFR level and how many times it was saved, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the saved words (the meaning in that sentence, the sentence, "View in article", date; a sentence saved twice with the same meaning is listed once), and the source line in small, faint type.
+- **List row** (article page, `word`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
 - The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 
 **Props**:
-- `card` (`VocabularyCard`): the card, with its entry and occurrences
-- `occurrence` (optional `Occurrence`): show the list row for this occurrence
+- `card` (`VocabularyCard`): show the grid card: the card's entry and its saved words
+- `word` (`SavedWord`): show the list row for this saved word, with its own entry. One of `card` and `word` is given
 - `onDelete` (optional): callback for the delete button
 
 **Usage**:
@@ -1975,7 +1966,7 @@ Shows one vocabulary card in two layouts:
 import VocabularyCard from '@/components/VocabularyCard'
 
 <VocabularyCard card={card} onDelete={() => handleDeleteVocabulary(card.id)} />
-<VocabularyCard card={card} occurrence={occurrence} onDelete={() => onDelete(occurrence.id)} />
+<VocabularyCard word={word} onDelete={() => onDelete(word.id)} />
 ```
 
 ### Refactoring Impact
@@ -2057,7 +2048,7 @@ defSpan.appendChild(document.createTextNode(': ' + meaning))
   content={content}
   language={article?.language}
   articleId={articleId}
-  cards={cards}
+  words={words}
   onAddVocabulary={handleAddVocabulary}
 />
 ```
@@ -2177,6 +2168,9 @@ handleWordClick(spanId, word)
 extractSentence(spanElement)
     |
     v
+savedBySpan has spanId --> return (the saved word is shown, no API call)
+    |
+    v
 lookups[word:sentence] exists --> return (no API call)
     |
     v
@@ -2190,7 +2184,9 @@ lookups[word:sentence] = lookup
 lookups[relatedWord:sentence] = lookup (for each related word)
 ```
 
-The popup shows "article lemma: meaning" from the lookup's picked entry and meaning, the add/remove button, and the source line ("From Wiktionary via FreeDictionaryAPI.com · CC BY-SA 4.0", each a link) for dictionary results. Adding posts the lookup back as it is; removing deletes that occurrence. The word shows as saved when saving it would replace an occurrence (the server's rule): the same lemma and meaning from this article, or for a word the LLM wrote, an occurrence from this article on the LLM card of the same part of speech.
+The popup shows "article lemma: meaning", the add/remove button, and the source line ("From Wiktionary via FreeDictionaryAPI.com · CC BY-SA 4.0", each a link) for dictionary results. Adding posts the lookup back as it is, with the clicked span's id; removing deletes that saved word.
+
+A word saved at the clicked place is shown as it was saved, without a search: `savedBySpan` maps each highlighted span (the span a word was saved at and the spans of its `related_words`) to its saved word. A click on one of them opens the popup with the saved entry and meaning and the remove button, so a place that is highlighted never offers to add the word again.
 
 ### Bug Fixes
 
@@ -2314,8 +2310,8 @@ const fetchTokenUsage = useCallback(async (isRefresh = false) => {
 - `GET /dictionary/stats` - Get vocabulary statistics (word counts by language)
 
 **Vocabulary 저장:**
-- MongoDB `vocabulary_cards`(카드, 사전 entry 하나)와 `vocabulary_occurrences`(나온 곳) 컬렉션에 저장
-- 나온 곳마다 `related_words` 배열 포함 (분리 동사 등 복잡한 언어 구조 지원)
+- MongoDB `saved_words` 컬렉션에 저장한 자리마다 문서 하나로 저장 (카드는 읽을 때 묶음)
+- 문서마다 `related_words` 배열 포함 (분리 동사 등 복잡한 언어 구조 지원)
 
 **Vocabulary 표시:**
 - 저장된 단어(`span_id`로 식별)는 항상 초록색으로 하이라이트 (`related_words` 존재 여부와 무관). 클릭한 단어의 하이라이트는 `related_words` 검색보다 먼저 실행되어, 한국어 등 `related_words`가 없는 언어에서도 정상 동작함.
