@@ -5,8 +5,8 @@ senses, and a sense has its subsenses. A word spelled the same can have several 
 plural Bänke or Banken), each with its own grammar. A WordLookup is a word looked up in its
 sentence, with the meaning it has there.
 
-A VocabularyCard is one entry of a word in a learner's vocabulary, with each place the word
-occurred (Occurrence). Picking a sense or one of its subsenses in the same entry is the same card.
+A SavedWord is a word a learner saved, at the place it occurred. A VocabularyCard is the saved
+words of one entry of a word: it is made when the vocabulary is read, and never stored.
 """
 
 from __future__ import annotations
@@ -57,11 +57,9 @@ class Origin(ValueObject):
 
     api: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.
     llm: written by the LLM because the dictionary had nothing.
-    pending: to be looked up in the dictionary again later.
     """
 
     source: Literal["api", "llm"]
-    pending: bool = False
     url: str | None = None
     license: str | None = None
     license_url: str | None = None
@@ -110,85 +108,113 @@ class WordLookup(ValueObject):
         return self.word.entries[self.index.entry]
 
     @property
+    def sense(self) -> Sense:
+        return self.entry.senses[self.index.sense]
+
+    @property
     def meaning(self) -> Sense | Subsense:
-        sense = self.entry.senses[self.index.sense]
         if self.index.subsense is None:
-            return sense
-        return sense.subsenses[self.index.subsense]
+            return self.sense
+        return self.sense.subsenses[self.index.subsense]
 
 
 # ── The learner's vocabulary ─────────────────────────────
 
-
-class Occurrence(Entity):
-    """A place the word occurred: the sentence of an article it was saved from."""
-
-    article_id: str
-    form: str  # the word as it is written in the sentence
-    sentence: str
-    meaning: str  # what it means in this sentence: one of the entry's senses or subsenses
-    related_words: list[str] | None = None
-    span_id: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+# What a card stands for: one entry of a word, or one sense of that entry
+CardUnit = Literal["entry", "sense"]
 
 
-class VocabularyCard(Entity):
-    """One entry of a word in a learner's vocabulary, with the places it occurred, newest first."""
+class SavedWord(Entity):
+    """A word a learner saved, at the place it occurred: its entry in the dictionary and the sense it has there.
+
+    One per place: saving at the same place (user, article, span) again replaces it.
+    """
 
     user_id: str
     language: str
+    article_id: str
+    span_id: str | None = None  # None only on words saved before the words of an article had span ids
+    form: str  # the word as it is written in the sentence
+    sentence: str
     lemma: str
     entry: Entry
-    level: Level | None = None  # as it was when the word was first saved
+    sense: str  # the definition of the entry's sense the word has in the sentence
+    subsense: str | None = None  # the definition of that sense's subsense, when it has one of them
+    related_words: list[str] | None = None
+    level: Level | None = None
     origin: Origin
-    occurrences: list[Occurrence] = []
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    def matches(self, entry: Entry, origin: Origin) -> bool:
-        """Whether the entry is this card's: the same part of speech and the same first sense.
+    @property
+    def meaning(self) -> str:
+        """What the word means in its sentence: the subsense when it has one, else the sense."""
+        return self.subsense or self.sense
 
-        The dictionary gives an entry no id, so its first sense tells it from the other entries.
-        If the dictionary rewords that sense, the next save makes a new card for the same entry.
-        An entry the LLM wrote has only the one meaning it wrote, in other words each time, so
-        two of those are the same card when the part of speech is.
+    def card_key(self, unit: CardUnit = "entry") -> tuple:
+        """What tells this word's card from the learner's other cards.
+
+        The dictionary gives an entry no id, so its part of speech and first sense tell it from the
+        word's other entries, and a sense is told by its definition. If the dictionary rewords one,
+        the words saved after are another card. A word the LLM wrote has only the one meaning it
+        wrote, in other words each time, so those are one card when the part of speech is the same.
         """
-        if self.entry.pos != entry.pos:
-            return False
-        if self.origin.source == "llm" and origin.source == "llm":
-            return True
-        return first_definition(self.entry) == first_definition(entry)
-
-    def find_occurrence(self, article_id: str, meaning: str) -> Occurrence | None:
-        """The occurrence a save of this meaning from this article stands for.
-
-        The same meaning from the same article. On a card the LLM wrote, any occurrence from the same
-        article: the LLM writes the meaning in other words each time.
-        """
-        for existing in self.occurrences:
-            if existing.article_id != article_id:
-                continue
-            if self.origin.source == "llm" or existing.meaning == meaning:
-                return existing
-        return None
-
-    def add(self, occurrence: Occurrence) -> None:
-        """Add a place the word occurred. One saved before for it (`find_occurrence`) is replaced, keeping its id."""
-        existing = self.find_occurrence(occurrence.article_id, occurrence.meaning)
-        if existing:
-            self.occurrences.remove(existing)
-            occurrence = occurrence.model_copy(update={"id": existing.id})
-        self.occurrences.insert(0, occurrence)
-
-    def remove(self, occurrence_id: str) -> None:
-        self.occurrences = [o for o in self.occurrences if o.id != occurrence_id]
+        key = (self.language, self.lemma, self.entry.pos, self.origin.source)
+        if self.origin.source == "llm":
+            return key
+        key += (first_definition(self.entry),)
+        if unit == "sense":
+            key += (self.sense,)
+        return key
 
     def check_ownership(self, user_id: str) -> None:
-        """Raises PermissionDeniedError when the card is not this user's."""
+        """Raises PermissionDeniedError when the word is not this user's."""
         if self.user_id != user_id:
             raise PermissionDeniedError("Not authorized to access this vocabulary")
 
+
+class VocabularyCard(ValueObject):
+    """The saved words of one entry of a word (or of one sense of it), newest first. Made when read, never stored."""
+
+    words: tuple[SavedWord, ...]  # never empty
+
+    @property
+    def id(self) -> str:
+        """The id of the word saved first: any of the card's words tells which card it is."""
+        return self.words[-1].id
+
+    @property
+    def language(self) -> str:
+        return self.words[0].language
+
+    @property
+    def lemma(self) -> str:
+        return self.words[0].lemma
+
+    @property
+    def entry(self) -> Entry:
+        """The entry as the dictionary had it when the word was last saved."""
+        return self.words[0].entry
+
+    @property
+    def origin(self) -> Origin:
+        return self.words[0].origin
+
+    @property
+    def level(self) -> Level | None:
+        """The level as it was when the word was first saved."""
+        return self.words[-1].level
+
     @property
     def count(self) -> int:
-        return len(self.occurrences)
+        return len(self.words)
+
+
+def group_cards(words: list[SavedWord], unit: CardUnit = "entry") -> list[VocabularyCard]:
+    """The cards of these saved words: the words of the same entry (or sense) are one card."""
+    groups: dict[tuple, list[SavedWord]] = {}
+    for word in sorted(words, key=lambda word: word.created_at, reverse=True):
+        groups.setdefault(word.card_key(unit), []).append(word)
+    return [VocabularyCard(words=tuple(group)) for group in groups.values()]
 
 
 def first_definition(entry: Entry) -> str | None:

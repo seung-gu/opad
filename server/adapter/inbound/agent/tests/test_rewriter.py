@@ -61,7 +61,7 @@ def server():
     entry = Entry(pos="noun", senses=(Sense(definition="house"),))
     word = Word(language="German", lemma="Haus", entries=(entry,), origin=Origin(source="api"))
     lookup = WordLookup(word=word, level="A1")
-    service.save("u1", lookup, "a1", "Haus", "", None)
+    service.save("u1", lookup, "a1", "Haus", "", "span-1")
     return create_server(service)
 
 

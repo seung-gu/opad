@@ -1,28 +1,27 @@
 """Tests for the Mongo vocabulary repository: the stored format, and what save, read and delete do."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import bson
 from bson.codec_options import CodecOptions
 from pymongo.errors import PyMongoError
 
-from adapter.outbound.mongodb.connection import OCCURRENCES_COLLECTION_NAME, VOCABULARY_CARDS_COLLECTION_NAME
 from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from domain.model.language import GERMAN
-from domain.model.vocabulary import Entry, Form, Occurrence, Origin, Sense, Subsense, VocabularyCard
+from domain.model.vocabulary import Entry, Form, Origin, SavedWord, Sense, Subsense
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
-def _repo() -> tuple[MongoVocabularyRepository, MagicMock, MagicMock]:
-    cards, occurrences = MagicMock(), MagicMock()
+def _repo() -> tuple[MongoVocabularyRepository, MagicMock]:
+    words = MagicMock()
     db = MagicMock()
-    db.__getitem__.side_effect = {VOCABULARY_CARDS_COLLECTION_NAME: cards, OCCURRENCES_COLLECTION_NAME: occurrences}.get
-    return MongoVocabularyRepository(db), cards, occurrences
+    db.__getitem__.return_value = words
+    return MongoVocabularyRepository(db), words
 
 
-def _card() -> VocabularyCard:
+def _word() -> SavedWord:
     entry = Entry(
         pos="noun",
         genders=(GERMAN.gender("der"),),
@@ -32,26 +31,35 @@ def _card() -> VocabularyCard:
             Sense(definition="pull"),
         ),
     )
-    card = VocabularyCard(
+    return SavedWord(
+        id="w1",
         user_id="u1",
         language="German",
+        article_id="a1",
+        span_id="vocab-7",
+        form="Zug",
+        sentence="Der Zug fährt.",
         lemma="Zug",
         entry=entry,
+        sense="procession",
+        subsense="train",
+        related_words=["Zug"],
         level="A2",
         origin=Origin(source="api", url="https://en.wiktionary.org/wiki/Zug", license="CC BY-SA 4.0"),
+        created_at=NOW,
     )
-    card.add(Occurrence(article_id="a1", form="Zug", sentence="Der Zug fährt.", meaning="train", created_at=NOW))
-    later = NOW + timedelta(days=1)
-    card.add(Occurrence(article_id="a2", form="Zuges", sentence="Des Zuges.", meaning="procession", created_at=later))
-    return card
 
 
-# A card and an occurrence as they are stored. The documents are the domain's dump, so a change to the
-# domain changes this format: this test then fails, and the stored documents need moving to the new one.
-CARD_DOC = {
-    "_id": "c1",
+# A saved word as it is stored. The document is the domain's dump, so a change to the domain changes
+# this format: this test then fails, and the stored documents need moving to the new one.
+WORD_DOC = {
+    "_id": "w1",
     "user_id": "u1",
     "language": "German",
+    "article_id": "a1",
+    "span_id": "vocab-7",
+    "form": "Zug",
+    "sentence": "Der Zug fährt.",
     "lemma": "Zug",
     "entry": {
         "pos": "noun",
@@ -63,29 +71,20 @@ CARD_DOC = {
                 "definition": "procession",
                 "examples": ["Ein langer Zug."],
                 "subsenses": [{"definition": "train", "examples": []}],
-            }
+            },
+            {"definition": "pull", "examples": [], "subsenses": []},
         ],
     },
-    "definition": "procession",
+    "sense": "procession",
+    "subsense": "train",
+    "related_words": ["Zug"],
     "level": "A2",
     "origin": {
         "source": "api",
-        "pending": False,
         "url": "https://en.wiktionary.org/wiki/Zug",
         "license": "CC BY-SA 4.0",
         "license_url": None,
     },
-}
-OCCURRENCE_DOC = {
-    "_id": "o1",
-    "card_id": "c1",
-    "user_id": "u1",
-    "article_id": "a1",
-    "form": "Zug",
-    "sentence": "Der Zug fährt.",
-    "meaning": "train",
-    "related_words": None,
-    "span_id": None,
     "created_at": NOW,
 }
 
@@ -96,123 +95,111 @@ def _as_stored(doc: dict) -> dict:
 
 
 class TestStoredFormat:
-    def test_a_stored_card_reads_and_writes_back_the_same(self):
-        repo, cards, occurrences = _repo()
-        cards.aggregate.return_value = [{**CARD_DOC, "occurrences": [OCCURRENCE_DOC]}]
+    def test_a_saved_word_is_stored_as_its_document(self):
+        repo, words = _repo()
 
-        card = repo.get("c1")
-        repo.save(card)
+        assert repo.save(_word())
 
-        assert card.entry.genders == (GERMAN.gender("der"),)
-        assert card.entry.senses[0].subsenses[0].definition == "train"
-        assert card.occurrences[0].meaning == "train"
-        assert _as_stored(cards.replace_one.call_args.args[1]) == CARD_DOC
-        [writes] = occurrences.bulk_write.call_args.args
-        assert _as_stored(writes[0]._doc) == OCCURRENCE_DOC
+        query, doc = words.replace_one.call_args.args
+        assert query == {"_id": "w1"}
+        assert _as_stored(doc) == WORD_DOC
+        assert words.replace_one.call_args.kwargs == {"upsert": True}
 
+    def test_a_stored_document_reads_back_as_the_saved_word(self):
+        repo, words = _repo()
+        words.find_one.return_value = WORD_DOC
 
-class TestSave:
-    def test_writes_the_card_without_its_occurrences(self):
-        repo, cards, _ = _repo()
-        card = _card()
+        read = repo.get("w1")
 
-        assert repo.save(card)
-
-        query, doc = cards.replace_one.call_args.args
-        assert query == {"_id": card.id}
-        assert doc["_id"] == card.id
-        assert "occurrences" not in doc
-        assert doc["definition"] == "procession"  # the first sense, for the unique index
-        assert doc["entry"]["genders"] == ({"name": "masculine", "article": "der"},)
-        assert cards.replace_one.call_args.kwargs == {"upsert": True}
-
-    def test_writes_each_occurrence_with_its_card_and_user(self):
-        repo, _, occurrences = _repo()
-        card = _card()
-
-        repo.save(card)
-
-        [writes] = occurrences.bulk_write.call_args.args
-        docs = {w._doc["_id"]: w._doc for w in writes}
-        assert set(docs) == {o.id for o in card.occurrences}
-        for doc in docs.values():
-            assert doc["card_id"] == card.id
-            assert doc["user_id"] == "u1"
-
-    def test_deletes_the_occurrences_no_longer_on_the_card(self):
-        repo, _, occurrences = _repo()
-        card = _card()
-        removed = card.occurrences[0].id
-        card.remove(removed)
-
-        repo.save(card)
-
-        occurrences.delete_many.assert_called_once_with(
-            {"card_id": card.id, "_id": {"$nin": [o.id for o in card.occurrences]}}
-        )
-
-    def test_store_failure_returns_false(self):
-        repo, cards, _ = _repo()
-        cards.replace_one.side_effect = PyMongoError("down")
-
-        assert repo.save(_card()) is False
+        words.find_one.assert_called_once_with({"_id": "w1"})
+        assert read.model_dump() == _word().model_dump()
 
 
-def _joined(card: VocabularyCard) -> dict:
-    """The card's documents as the $lookup in the read returns them, oldest occurrence first."""
-    repo, cards, occurrences = _repo()
-    repo.save(card)
-    doc = cards.replace_one.call_args.args[1]
-    [writes] = occurrences.bulk_write.call_args.args
-    joined = sorted((w._doc for w in writes), key=lambda o: o["created_at"])
-    return {**doc, "occurrences": joined, "count": len(joined)}
+class TestIndexes:
+    def test_one_word_per_place_for_the_words_with_a_span(self):
+        repo, words = _repo()
+
+        assert repo.ensure_indexes()
+
+        place, lemma = words.create_index.call_args_list
+        assert place.args == ([("user_id", 1), ("article_id", 1), ("span_id", 1)],)
+        assert place.kwargs == {
+            "name": "idx_word_place",
+            "unique": True,
+            "partialFilterExpression": {"span_id": {"$type": "string"}},
+        }
+        assert lemma.args == ([("user_id", 1), ("language", 1), ("lemma", 1)],)
 
 
 class TestRead:
-    def test_a_card_reads_back_as_it_was_saved(self):
-        card = _card()
-        repo, cards, _ = _repo()
-        cards.aggregate.return_value = [_joined(card)]
+    def test_get_at_asks_for_the_place(self):
+        repo, words = _repo()
+        words.find_one.return_value = WORD_DOC
 
-        read = repo.get(card.id)
+        assert repo.get_at("u1", "a1", "vocab-7").id == "w1"
+        words.find_one.assert_called_once_with({"user_id": "u1", "article_id": "a1", "span_id": "vocab-7"})
 
-        assert read.model_dump() == card.model_dump()
-        assert [o.article_id for o in read.occurrences] == ["a2", "a1"]  # newest first
+    def test_nothing_saved_at_the_place(self):
+        repo, words = _repo()
+        words.find_one.return_value = None
 
-    def test_cards_of_an_article(self):
-        repo, cards, occurrences = _repo()
-        occurrences.distinct.return_value = ["c1", "c2"]
-        cards.aggregate.return_value = []
+        assert repo.get_at("u1", "a1", "vocab-7") is None
+        assert repo.get("w1") is None
 
-        repo.find_cards("u1", article_id="a1")
+    def test_find_asks_for_what_is_given_newest_first(self):
+        repo, words = _repo()
+        words.find.return_value.sort.return_value = [WORD_DOC]
 
-        occurrences.distinct.assert_called_once_with("card_id", {"user_id": "u1", "article_id": "a1"})
-        match = cards.aggregate.call_args.args[0][0]["$match"]
-        assert match == {"user_id": "u1", "_id": {"$in": ["c1", "c2"]}}
+        assert [word.id for word in repo.find("u1")] == ["w1"]
+        words.find.assert_called_with({"user_id": "u1"})
+        words.find.return_value.sort.assert_called_with("created_at", -1)
 
-    def test_get_by_occurrence_reads_its_card(self):
-        card = _card()
-        repo, cards, occurrences = _repo()
-        occurrences.find_one.return_value = {"_id": "o1", "card_id": card.id}
-        cards.aggregate.return_value = [_joined(card)]
+        repo.find("u1", language="German", lemma="Zug")
+        words.find.assert_called_with({"user_id": "u1", "language": "German", "lemma": "Zug"})
 
-        assert repo.get_by_occurrence("o1").id == card.id
-        assert cards.aggregate.call_args.args[0][0]["$match"] == {"_id": card.id}
+        repo.find("u1", article_id="a1")
+        words.find.assert_called_with({"user_id": "u1", "article_id": "a1"})
+
+    def test_find_lemmas_counts_the_saved_words_of_each_lemma(self):
+        repo, words = _repo()
+        words.aggregate.return_value = [{"_id": "Zug"}, {"_id": "Bank"}]
+
+        assert repo.find_lemmas("u1", "German", levels=["A1", "A2"], limit=10) == ["Zug", "Bank"]
+
+        match, group, sort, limit = words.aggregate.call_args.args[0]
+        assert match == {"$match": {"user_id": "u1", "language": "German", "level": {"$in": ["A1", "A2"]}}}
+        assert group["$group"]["_id"] == "$lemma"
+        assert sort == {"$sort": {"count": -1, "max_created_at": -1}}
+        assert limit == {"$limit": 10}
+
+    def test_store_failure_reads_nothing(self):
+        repo, words = _repo()
+        words.find_one.side_effect = PyMongoError("down")
+        words.find.side_effect = PyMongoError("down")
+        words.aggregate.side_effect = PyMongoError("down")
+
+        assert repo.get("w1") is None
+        assert repo.get_at("u1", "a1", "vocab-7") is None
+        assert repo.find("u1") == []
+        assert repo.find_lemmas("u1", "German") == []
 
 
-class TestDelete:
-    def test_deletes_the_card_and_its_occurrences(self):
-        repo, cards, occurrences = _repo()
-        cards.delete_one.return_value.deleted_count = 1
+class TestSaveAndDelete:
+    def test_save_failure_returns_false(self):
+        repo, words = _repo()
+        words.replace_one.side_effect = PyMongoError("down")
 
-        assert repo.delete("c1")
+        assert repo.save(_word()) is False
 
-        cards.delete_one.assert_called_once_with({"_id": "c1"})
-        occurrences.delete_many.assert_called_once_with({"card_id": "c1"})
+    def test_deletes_the_words_with_the_ids(self):
+        repo, words = _repo()
 
-    def test_a_card_not_found_leaves_the_occurrences(self):
-        repo, cards, occurrences = _repo()
-        cards.delete_one.return_value.deleted_count = 0
+        assert repo.delete(["w1", "w2"])
 
-        assert repo.delete("c1") is False
-        occurrences.delete_many.assert_not_called()
+        words.delete_many.assert_called_once_with({"_id": {"$in": ["w1", "w2"]}})
+
+    def test_delete_failure_returns_false(self):
+        repo, words = _repo()
+        words.delete_many.side_effect = PyMongoError("down")
+
+        assert repo.delete(["w1"]) is False

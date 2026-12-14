@@ -68,22 +68,25 @@ class TestGetArticleVocabularies(unittest.TestCase):
         self._create_test_article()
         service = VocabularyService(self.vocab_repo)
 
-        def save(lemma: str, article_id: str) -> None:
+        def save(lemma: str, article_id: str, span_id: str, user_id: str = "test-user-123") -> None:
             entry = Entry(pos="noun", senses=(Sense(definition=f"a {lemma}"),))
             word = Word(language="English", lemma=lemma, entries=(entry,), origin=Origin(source="api"))
-            service.save("test-user-123", WordLookup(word=word), article_id, lemma, "This is a test.", "span-1")
+            service.save(user_id, WordLookup(word=word), article_id, lemma, "This is a test.", span_id)
 
-        save("test", self.article_id)
-        save("test", "other-article")
-        save("trial", "other-article")
+        save("test", self.article_id, "span-1")
+        save("trial", self.article_id, "span-2")
+        save("test", "other-article", "span-1")
+        save("test", self.article_id, "span-3", user_id="someone-else")
 
         response = self.client.get(f"/articles/{self.article_id}/vocabularies")
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        # Only the cards that occurred in this article, each whole with its other occurrences
-        self.assertEqual([card["lemma"] for card in data], ["test"])
-        self.assertEqual(sorted(o["article_id"] for o in data[0]["occurrences"]), ["other-article", self.article_id])
+        # Only the user's words saved from this article, newest first, each with its own entry
+        self.assertEqual([(word["lemma"], word["span_id"]) for word in data], [("trial", "span-2"), ("test", "span-1")])
+        self.assertEqual({word["article_id"] for word in data}, {self.article_id})
+        self.assertEqual(data[0]["entry"]["senses"][0]["definition"], "a trial")
+        self.assertEqual(data[0]["sense"], "a trial")
         self.assertNotIn("user_id", data[0])
 
     def test_get_article_vocabularies_article_not_found(self):

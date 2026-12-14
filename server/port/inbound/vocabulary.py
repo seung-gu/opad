@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 
 from domain.model.cefr import Level
-from domain.model.vocabulary import VocabularyCard, WordLookup
+from domain.model.vocabulary import CardUnit, SavedWord, VocabularyCard, WordLookup
 
 
 class VocabularyServicePort(ABC):
@@ -17,32 +17,39 @@ class VocabularyServicePort(ABC):
         article_id: str,
         form: str,
         sentence: str,
-        span_id: str | None,
-    ) -> VocabularyCard:
-        """Save a looked-up word where it occurred. Returns the card of its entry, this occurrence first.
+        span_id: str,
+    ) -> SavedWord:
+        """Save a looked-up word at the place it occurred. Returns the saved word.
 
-        Saving the same meaning from the same article again replaces that occurrence.
+        Saving at the same place of the article again replaces the word saved there.
         Raises DomainError when the store fails.
         """
+
+    @abstractmethod
+    def find_words(self, user_id: str, article_id: str) -> list[SavedWord]:
+        """The words the learner saved from an article, newest first."""
 
     @abstractmethod
     def find_cards(
         self,
         user_id: str,
         language: str | None = None,
-        article_id: str | None = None,
+        unit: CardUnit = "entry",
         skip: int = 0,
         limit: int = 100,
     ) -> list[VocabularyCard]:
-        """The learner's cards, most occurrences first. With article_id, only the cards that occurred in that article."""
+        """The learner's cards, most saved first, then by lemma: one per entry of a word, or per sense of it.
+
+        A limit of 0 returns all.
+        """
 
     @abstractmethod
-    def delete(self, user_id: str, card_id: str) -> None:
-        """Delete a card with all its occurrences. Raises NotFoundError, PermissionDeniedError or DomainError."""
+    def delete_word(self, user_id: str, word_id: str) -> None:
+        """Delete one saved word. Raises NotFoundError, PermissionDeniedError or DomainError."""
 
     @abstractmethod
-    def remove_occurrence(self, user_id: str, occurrence_id: str) -> None:
-        """Remove one occurrence. A card left with none is deleted.
+    def delete_card(self, user_id: str, card_id: str, unit: CardUnit = "entry") -> None:
+        """Delete a card: every saved word in it. The ID of any of its words tells the card.
 
         Raises NotFoundError, PermissionDeniedError or DomainError.
         """

@@ -1,66 +1,53 @@
 """In-memory implementation of VocabularyRepository for testing."""
 
 from domain.model.cefr import Level
-from domain.model.vocabulary import VocabularyCard
+from domain.model.vocabulary import SavedWord
 
 
 class FakeVocabularyRepository:
     def __init__(self):
-        self.store: dict[str, VocabularyCard] = {}
+        self.store: dict[str, SavedWord] = {}
 
-    # ── cards ─────────────────────────────────────────────────
-
-    def save(self, card: VocabularyCard) -> bool:
-        # Stores a copy, as a database would: changing the card later does not change what is stored
-        self.store[card.id] = card.model_copy(deep=True)
+    def save(self, word: SavedWord) -> bool:
+        # Stores a copy, as a database would: changing the word later does not change what is stored
+        self.store[word.id] = word.model_copy(deep=True)
         return True
 
-    def get(self, card_id: str) -> VocabularyCard | None:
-        card = self.store.get(card_id)
-        return card.model_copy(deep=True) if card else None
+    def get(self, word_id: str) -> SavedWord | None:
+        word = self.store.get(word_id)
+        return word.model_copy(deep=True) if word else None
 
-    def get_by_occurrence(self, occurrence_id: str) -> VocabularyCard | None:
-        for card in self.store.values():
-            for occurrence in card.occurrences:
-                if occurrence.id == occurrence_id:
-                    return card.model_copy(deep=True)
+    def get_at(self, user_id: str, article_id: str, span_id: str) -> SavedWord | None:
+        for word in self.store.values():
+            if word.user_id == user_id and word.article_id == article_id and word.span_id == span_id:
+                return word.model_copy(deep=True)
         return None
 
-    def find_by_lemma(self, user_id: str, language: str, lemma: str) -> list[VocabularyCard]:
-        cards = []
-        for card in self.store.values():
-            if card.user_id == user_id and card.language == language and card.lemma == lemma:
-                cards.append(card.model_copy(deep=True))
-        return cards
-
-    def delete(self, card_id: str) -> bool:
-        return self.store.pop(card_id, None) is not None
-
-    # ── queries ───────────────────────────────────────────────
-
-    def find_cards(
+    def find(
         self,
         user_id: str,
         language: str | None = None,
+        lemma: str | None = None,
         article_id: str | None = None,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[VocabularyCard]:
-        cards = []
-        for card in self.store.values():
-            if card.user_id != user_id:
+    ) -> list[SavedWord]:
+        words = []
+        for word in self.store.values():
+            if word.user_id != user_id:
                 continue
-            if language and card.language != language:
+            if language and word.language != language:
                 continue
-            if article_id and article_id not in [o.article_id for o in card.occurrences]:
+            if lemma and word.lemma != lemma:
                 continue
-            card = card.model_copy(deep=True)
-            card.occurrences.sort(key=lambda o: o.created_at, reverse=True)
-            cards.append(card)
+            if article_id and word.article_id != article_id:
+                continue
+            words.append(word.model_copy(deep=True))
+        words.sort(key=lambda word: word.created_at, reverse=True)
+        return words
 
-        cards.sort(key=lambda c: (-c.count, c.lemma))
-        end = skip + limit if limit > 0 else None
-        return cards[skip:end]
+    def delete(self, word_ids: list[str]) -> bool:
+        for word_id in word_ids:
+            self.store.pop(word_id, None)
+        return True
 
     def find_lemmas(
         self,
@@ -71,14 +58,13 @@ class FakeVocabularyRepository:
     ) -> list[str]:
         counts: dict[str, int] = {}
         latest: dict = {}
-        for card in self.store.values():
-            if card.user_id != user_id or card.language != language or not card.occurrences:
+        for word in self.store.values():
+            if word.user_id != user_id or word.language != language:
                 continue
-            if levels and card.level not in levels:
+            if levels and word.level not in levels:
                 continue
-            newest = max(o.created_at for o in card.occurrences)
-            counts[card.lemma] = counts.get(card.lemma, 0) + card.count
-            latest[card.lemma] = max(latest.get(card.lemma, newest), newest)
+            counts[word.lemma] = counts.get(word.lemma, 0) + 1
+            latest[word.lemma] = max(latest.get(word.lemma, word.created_at), word.created_at)
 
         ordered = sorted(counts, key=lambda lemma: (counts[lemma], latest[lemma]), reverse=True)
         return ordered[:limit]

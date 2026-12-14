@@ -123,7 +123,7 @@ export interface paths {
         };
         /**
          * Get Article Vocabularies
-         * @description Get the vocabulary cards of the words saved from a specific article, with all their occurrences.
+         * @description Get the words saved from a specific article, newest first.
          */
         get: operations["get_article_vocabularies_articles__article_id__vocabularies_get"];
         put?: never;
@@ -194,26 +194,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/dictionary/occurrences/{occurrence_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Occurrence
-         * @description Remove one place a saved word occurred. A card left with none is deleted.
-         */
-        delete: operations["delete_occurrence_dictionary_occurrences__occurrence_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/dictionary/search": {
         parameters: {
             query?: never;
@@ -251,7 +231,7 @@ export interface paths {
         };
         /**
          * Get Vocabularies List
-         * @description Get the vocabulary cards: one per entry of a word, most occurrences first.
+         * @description Get the vocabulary cards: one per entry of a word, most saved first.
          */
         get: operations["get_vocabularies_list_dictionary_vocabularies_get"];
         put?: never;
@@ -274,7 +254,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Vocabulary Card
-         * @description Delete a vocabulary card with all its occurrences.
+         * @description Delete a vocabulary card: every saved word in it.
          */
         delete: operations["delete_vocabulary_card_dictionary_vocabularies__card_id__delete"];
         options?: never;
@@ -293,10 +273,30 @@ export interface paths {
         put?: never;
         /**
          * Add Vocabulary
-         * @description Save a looked-up word where it occurred. Returns its card, this occurrence first.
+         * @description Save a looked-up word at the place it occurred. Saving at the same place again replaces the word there.
          */
         post: operations["add_vocabulary_dictionary_vocabulary_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dictionary/vocabulary/{word_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Vocabulary Word
+         * @description Delete one saved word.
+         */
+        delete: operations["delete_vocabulary_word_dictionary_vocabulary__word_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -491,6 +491,27 @@ export interface components {
             user: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * CardWordResponse
+         * @description One saved word of a card, without what the card already has of it.
+         */
+        CardWordResponse: {
+            /** Article Id */
+            article_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Sense */
+            sense: string;
+            /** Sentence */
+            sentence: string;
+            /** Subsense */
+            subsense?: string | null;
         };
         /**
          * DailyUsage
@@ -755,31 +776,6 @@ export interface components {
             subsense: number | null;
         };
         /**
-         * Occurrence
-         * @description A place the word occurred: the sentence of an article it was saved from.
-         */
-        Occurrence: {
-            /** Article Id */
-            article_id: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Form */
-            form: string;
-            /** Id */
-            id: string;
-            /** Meaning */
-            meaning: string;
-            /** Related Words */
-            related_words: string[] | null;
-            /** Sentence */
-            sentence: string;
-            /** Span Id */
-            span_id: string | null;
-        };
-        /**
          * OperationUsage
          * @description Token usage breakdown by operation type.
          */
@@ -806,18 +802,12 @@ export interface components {
          *
          *     api: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.
          *     llm: written by the LLM because the dictionary had nothing.
-         *     pending: to be looked up in the dictionary again later.
          */
         "Origin-Input": {
             /** License */
             license?: string | null;
             /** License Url */
             license_url?: string | null;
-            /**
-             * Pending
-             * @default false
-             */
-            pending: boolean;
             /**
              * Source
              * @enum {string}
@@ -832,18 +822,12 @@ export interface components {
          *
          *     api: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.
          *     llm: written by the LLM because the dictionary had nothing.
-         *     pending: to be looked up in the dictionary again later.
          */
         "Origin-Output": {
             /** License */
             license: string | null;
             /** License Url */
             license_url: string | null;
-            /**
-             * Pending
-             * @default false
-             */
-            pending: boolean;
             /**
              * Source
              * @enum {string}
@@ -907,6 +891,50 @@ export interface components {
             name: string;
             /** Password */
             password: string;
+        };
+        /**
+         * SavedWordResponse
+         * @description A saved word: its entry in the dictionary, the sense it has in its sentence, and where it was saved.
+         */
+        SavedWordResponse: {
+            /** Article Id */
+            article_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            entry: components["schemas"]["Entry-Output"];
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /** Language */
+            language: string;
+            /** Lemma */
+            lemma: string;
+            /** Level */
+            level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
+            origin: components["schemas"]["Origin-Output"];
+            /** Related Words */
+            related_words?: string[] | null;
+            /**
+             * Sense
+             * @description Definition of the sense the word has in the sentence
+             */
+            sense: string;
+            /** Sentence */
+            sentence: string;
+            /**
+             * Span Id
+             * @description None only on words saved before spans had IDs
+             */
+            span_id?: string | null;
+            /**
+             * Subsense
+             * @description Definition of that sense's subsense, when it has one
+             */
+            subsense?: string | null;
         };
         /**
          * SearchRequest
@@ -1102,11 +1130,15 @@ export interface components {
         };
         /**
          * VocabularyCardResponse
-         * @description A vocabulary card: one entry of a word, with the places it occurred, newest first.
+         * @description A vocabulary card: one entry of a word, with the words saved of it, newest first.
          */
         VocabularyCardResponse: {
+            /** @description The entry as it was when the word was last saved */
             entry: components["schemas"]["Entry-Output"];
-            /** Id */
+            /**
+             * Id
+             * @description ID of the word saved first: what DELETE /dictionary/vocabularies takes
+             */
             id: string;
             /** Language */
             language: string;
@@ -1117,9 +1149,9 @@ export interface components {
              * @description CEFR level when the word was first saved
              */
             level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
-            /** Occurrences */
-            occurrences: components["schemas"]["Occurrence"][];
             origin: components["schemas"]["Origin-Output"];
+            /** Words */
+            words: components["schemas"]["CardWordResponse"][];
         };
         /**
          * VocabularyRequest
@@ -1145,9 +1177,9 @@ export interface components {
             sentence: string;
             /**
              * Span Id
-             * @description Span ID of the clicked word
+             * @description Span ID of the clicked word: its place in the article
              */
-            span_id?: string | null;
+            span_id: string;
         };
         /** Word */
         "Word-Input": {
@@ -1635,7 +1667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VocabularyCardResponse"][];
+                    "application/json": components["schemas"]["SavedWordResponse"][];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */
@@ -1807,82 +1839,6 @@ export interface operations {
             };
             /** @description The email is already registered */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    delete_occurrence_dictionary_occurrences__occurrence_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                occurrence_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The vocabulary entry belongs to another user */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The vocabulary entry was not found */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2143,11 +2099,87 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VocabularyCardResponse"];
+                    "application/json": components["schemas"]["SavedWordResponse"];
                 };
             };
             /** @description No token, or the token is invalid, expired or for a user that no longer exists */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Unexpected server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_vocabulary_word_dictionary_vocabulary__word_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                word_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry belongs to another user */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The vocabulary entry was not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -139,6 +139,52 @@
         "title": "AuthResponse",
         "type": "object"
       },
+      "CardWordResponse": {
+        "description": "One saved word of a card, without what the card already has of it.",
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sense": {
+            "title": "Sense",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "subsense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subsense"
+          }
+        },
+        "required": [
+          "id",
+          "article_id",
+          "sentence",
+          "sense",
+          "created_at"
+        ],
+        "title": "CardWordResponse",
+        "type": "object"
+      },
       "DailyUsage": {
         "description": "Token usage for a single day.",
         "properties": {
@@ -629,73 +675,6 @@
         "title": "MeaningIndex",
         "type": "object"
       },
-      "Occurrence": {
-        "description": "A place the word occurred: the sentence of an article it was saved from.",
-        "properties": {
-          "article_id": {
-            "title": "Article Id",
-            "type": "string"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "form": {
-            "title": "Form",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "meaning": {
-            "title": "Meaning",
-            "type": "string"
-          },
-          "related_words": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Related Words"
-          },
-          "sentence": {
-            "title": "Sentence",
-            "type": "string"
-          },
-          "span_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Span Id"
-          }
-        },
-        "required": [
-          "id",
-          "article_id",
-          "form",
-          "sentence",
-          "meaning",
-          "related_words",
-          "span_id",
-          "created_at"
-        ],
-        "title": "Occurrence",
-        "type": "object"
-      },
       "OperationUsage": {
         "description": "Token usage breakdown by operation type.",
         "properties": {
@@ -724,7 +703,7 @@
         "type": "object"
       },
       "Origin-Input": {
-        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.\npending: to be looked up in the dictionary again later.",
+        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.",
         "properties": {
           "license": {
             "anyOf": [
@@ -747,11 +726,6 @@
               }
             ],
             "title": "License Url"
-          },
-          "pending": {
-            "default": false,
-            "title": "Pending",
-            "type": "boolean"
           },
           "source": {
             "enum": [
@@ -780,7 +754,7 @@
         "type": "object"
       },
       "Origin-Output": {
-        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.\npending: to be looked up in the dictionary again later.",
+        "description": "Where a word came from.\n\napi: the dictionary (Wiktionary). Its license (CC BY-SA) asks for the source to be shown.\nllm: written by the LLM because the dictionary had nothing.",
         "properties": {
           "license": {
             "anyOf": [
@@ -804,11 +778,6 @@
             ],
             "title": "License Url"
           },
-          "pending": {
-            "default": false,
-            "title": "Pending",
-            "type": "boolean"
-          },
           "source": {
             "enum": [
               "api",
@@ -831,7 +800,6 @@
         },
         "required": [
           "source",
-          "pending",
           "url",
           "license",
           "license_url"
@@ -951,6 +919,122 @@
           "name"
         ],
         "title": "RegisterRequest",
+        "type": "object"
+      },
+      "SavedWordResponse": {
+        "description": "A saved word: its entry in the dictionary, the sense it has in its sentence, and where it was saved.",
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/Entry-Output"
+          },
+          "form": {
+            "title": "Form",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "lemma": {
+            "title": "Lemma",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A1",
+                  "A2",
+                  "B1",
+                  "B2",
+                  "C1",
+                  "C2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin-Output"
+          },
+          "related_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Related Words"
+          },
+          "sense": {
+            "description": "Definition of the sense the word has in the sentence",
+            "title": "Sense",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "span_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None only on words saved before spans had IDs",
+            "title": "Span Id"
+          },
+          "subsense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Definition of that sense's subsense, when it has one",
+            "title": "Subsense"
+          }
+        },
+        "required": [
+          "id",
+          "language",
+          "article_id",
+          "form",
+          "sentence",
+          "lemma",
+          "entry",
+          "sense",
+          "origin",
+          "created_at"
+        ],
+        "title": "SavedWordResponse",
         "type": "object"
       },
       "SearchRequest": {
@@ -1302,12 +1386,14 @@
         "type": "object"
       },
       "VocabularyCardResponse": {
-        "description": "A vocabulary card: one entry of a word, with the places it occurred, newest first.",
+        "description": "A vocabulary card: one entry of a word, with the words saved of it, newest first.",
         "properties": {
           "entry": {
-            "$ref": "#/components/schemas/Entry-Output"
+            "$ref": "#/components/schemas/Entry-Output",
+            "description": "The entry as it was when the word was last saved"
           },
           "id": {
+            "description": "ID of the word saved first: what DELETE /dictionary/vocabularies takes",
             "title": "Id",
             "type": "string"
           },
@@ -1339,15 +1425,15 @@
             "description": "CEFR level when the word was first saved",
             "title": "Level"
           },
-          "occurrences": {
-            "items": {
-              "$ref": "#/components/schemas/Occurrence"
-            },
-            "title": "Occurrences",
-            "type": "array"
-          },
           "origin": {
             "$ref": "#/components/schemas/Origin-Output"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/CardWordResponse"
+            },
+            "title": "Words",
+            "type": "array"
           }
         },
         "required": [
@@ -1356,7 +1442,7 @@
           "lemma",
           "entry",
           "origin",
-          "occurrences"
+          "words"
         ],
         "title": "VocabularyCardResponse",
         "type": "object"
@@ -1384,23 +1470,18 @@
             "type": "string"
           },
           "span_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Span ID of the clicked word",
-            "title": "Span Id"
+            "description": "Span ID of the clicked word: its place in the article",
+            "minLength": 1,
+            "title": "Span Id",
+            "type": "string"
           }
         },
         "required": [
           "lookup",
           "article_id",
           "form",
-          "sentence"
+          "sentence",
+          "span_id"
         ],
         "title": "VocabularyRequest",
         "type": "object"
@@ -2156,7 +2237,7 @@
     },
     "/articles/{article_id}/vocabularies": {
       "get": {
-        "description": "Get the vocabulary cards of the words saved from a specific article, with all their occurrences.",
+        "description": "Get the words saved from a specific article, newest first.",
         "operationId": "get_article_vocabularies_articles__article_id__vocabularies_get",
         "parameters": [
           {
@@ -2175,7 +2256,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/VocabularyCardResponse"
+                    "$ref": "#/components/schemas/SavedWordResponse"
                   },
                   "title": "Response Get Article Vocabularies Articles  Article Id  Vocabularies Get",
                   "type": "array"
@@ -2435,102 +2516,6 @@
         ]
       }
     },
-    "/dictionary/occurrences/{occurrence_id}": {
-      "delete": {
-        "description": "Remove one place a saved word occurred. A card left with none is deleted.",
-        "operationId": "delete_occurrence_dictionary_occurrences__occurrence_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "occurrence_id",
-            "required": true,
-            "schema": {
-              "title": "Occurrence Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The vocabulary entry belongs to another user"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The vocabulary entry was not found"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unexpected server error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Delete Occurrence",
-        "tags": [
-          "vocabulary"
-        ]
-      }
-    },
     "/dictionary/search": {
       "post": {
         "description": "Search for word definition and lemma using hybrid approach.\n\nThis endpoint uses a hybrid approach combining:\n1. LLM (reduced prompt): Extracts lemma, related_words, and CEFR level\n2. Free Dictionary API: Provides definition, POS, pronunciation, and forms\n\nIf the hybrid approach fails, falls back to full LLM.\n\nRequires authentication to prevent API abuse.",
@@ -2630,7 +2615,7 @@
     },
     "/dictionary/vocabularies": {
       "get": {
-        "description": "Get the vocabulary cards: one per entry of a word, most occurrences first.",
+        "description": "Get the vocabulary cards: one per entry of a word, most saved first.",
         "operationId": "get_vocabularies_list_dictionary_vocabularies_get",
         "parameters": [
           {
@@ -2729,7 +2714,7 @@
     },
     "/dictionary/vocabularies/{card_id}": {
       "delete": {
-        "description": "Delete a vocabulary card with all its occurrences.",
+        "description": "Delete a vocabulary card: every saved word in it.",
         "operationId": "delete_vocabulary_card_dictionary_vocabularies__card_id__delete",
         "parameters": [
           {
@@ -2825,7 +2810,7 @@
     },
     "/dictionary/vocabulary": {
       "post": {
-        "description": "Save a looked-up word where it occurred. Returns its card, this occurrence first.",
+        "description": "Save a looked-up word at the place it occurred. Saving at the same place again replaces the word there.",
         "operationId": "add_vocabulary_dictionary_vocabulary_post",
         "requestBody": {
           "content": {
@@ -2842,7 +2827,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VocabularyCardResponse"
+                  "$ref": "#/components/schemas/SavedWordResponse"
                 }
               }
             },
@@ -2895,6 +2880,102 @@
           }
         ],
         "summary": "Add Vocabulary",
+        "tags": [
+          "vocabulary"
+        ]
+      }
+    },
+    "/dictionary/vocabulary/{word_id}": {
+      "delete": {
+        "description": "Delete one saved word.",
+        "operationId": "delete_vocabulary_word_dictionary_vocabulary__word_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "word_id",
+            "required": true,
+            "schema": {
+              "title": "Word Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry belongs to another user"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The vocabulary entry was not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Vocabulary Word",
         "tags": [
           "vocabulary"
         ]
