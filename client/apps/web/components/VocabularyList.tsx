@@ -1,23 +1,16 @@
 'use client'
 
-import { VocabularyCard as Card } from '@opad/libs'
+import { SavedWord } from '@opad/libs'
 import VocabularyCard from './VocabularyCard'
 
 interface VocabularyListProps {
-  cards: Card[]
-  articleId: string
-  onDelete: (occurrenceId: string) => void
+  words: SavedWord[]
+  onDelete: (wordId: string) => void
 }
 
-/** The words saved from one article: a row for each place a word occurred in it, newest first. */
-export default function VocabularyList({ cards, articleId, onDelete }: VocabularyListProps) {
-  const rows = cards
-    .flatMap((card) =>
-      card.occurrences
-        .filter((o) => o.article_id === articleId)
-        .map((occurrence) => ({ card, occurrence })),
-    )
-    .sort((a, b) => b.occurrence.created_at.localeCompare(a.occurrence.created_at))
+/** The words saved from one article: a row for each, newest first. */
+export default function VocabularyList({ words, onDelete }: VocabularyListProps) {
+  const rows = [...words].sort((a, b) => b.created_at.localeCompare(a.created_at))
 
   if (rows.length === 0) {
     return null
@@ -32,13 +25,9 @@ export default function VocabularyList({ cards, articleId, onDelete }: Vocabular
         </span>
       </div>
       <ul className="mt-2">
-        {rows.map(({ card, occurrence }) => (
-          <li key={occurrence.id} className="border-b border-border-card last:border-b-0">
-            <VocabularyCard
-              card={card}
-              occurrence={occurrence}
-              onDelete={() => onDelete(occurrence.id)}
-            />
+        {rows.map((word) => (
+          <li key={word.id} className="border-b border-border-card last:border-b-0">
+            <VocabularyCard word={word} onDelete={() => onDelete(word.id)} />
           </li>
         ))}
       </ul>

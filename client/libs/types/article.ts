@@ -15,8 +15,10 @@ export type WordLookup = components['schemas']['WordLookup-Output'];
 export type Entry = components['schemas']['Entry-Output'];
 export type Sense = components['schemas']['Sense-Output'];
 export type Origin = components['schemas']['Origin-Output'];
+// A word saved at a place of an article, with its own entry
+export type SavedWord = components['schemas']['SavedWordResponse'];
+// The saved words of one entry of a word
 export type VocabularyCard = components['schemas']['VocabularyCardResponse'];
-export type Occurrence = components['schemas']['Occurrence'];
 
 export interface ArticleListResponse {
   articles: Article[]

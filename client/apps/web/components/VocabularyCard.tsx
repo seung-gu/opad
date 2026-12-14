@@ -3,14 +3,18 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { getLevelColor } from '@/lib/styleHelpers'
-import { Entry, Occurrence, Origin, Sense, VocabularyCard as Card } from '@opad/libs'
+import { Entry, Origin, SavedWord, Sense, VocabularyCard as Card } from '@opad/libs'
 
-export interface VocabularyCardProps {
-  card: Card
-  // Under an article: the one place shown, with what the word means in that sentence.
-  // Without it the whole card is shown: every sense of the entry and every place the word occurred.
-  occurrence?: Occurrence
-  onDelete?: () => void
+export type VocabularyCardProps = { onDelete?: () => void } & (
+  | // The whole card: every sense of the entry and every place the word was saved
+  { card: Card; word?: undefined }
+  // Under an article: the one saved word, with what it means in its sentence
+  | { word: SavedWord; card?: undefined }
+)
+
+// What a saved word means in its sentence: the subsense when one was picked, else the sense
+function meaningOf(word: { sense: string; subsense?: string | null }): string {
+  return word.subsense ?? word.sense
 }
 
 // Forms shown with a label; the rest (verb tenses) are shown as they are
@@ -126,8 +130,8 @@ function SenseItem({
 // The senses met in a sentence; the other senses behind a button
 function SenseList({ senses, meanings }: Readonly<{ senses: Sense[]; meanings: Set<string> }>) {
   const [expanded, setExpanded] = useState(false)
-  // An LLM card keeps the first meaning it was saved with; once that occurrence is removed,
-  // no sense is met, and all are shown
+  // An LLM card has the entry of its newest word, with the one meaning written for it; when that
+  // is not the meaning of any word shown, no sense is met, and all are shown
   const anyMet = senses.some((sense) => isMet(sense, meanings))
   const showAll = expanded || !anyMet
   // Numbered before the filter, so that a sense keeps its number in the dictionary
@@ -170,13 +174,11 @@ function SenseList({ senses, meanings }: Readonly<{ senses: Sense[]; meanings: S
   )
 }
 
-export default function VocabularyCard({
-  card,
-  occurrence,
-  onDelete,
-}: Readonly<VocabularyCardProps>) {
+export default function VocabularyCard(props: Readonly<VocabularyCardProps>) {
+  const { card, word, onDelete } = props
   const [examplesExpanded, setExamplesExpanded] = useState(false)
-  const { entry } = card
+  // A saved word has its own entry; a card has the entry of its newest saved word
+  const { lemma, entry, level, origin } = props.word ?? props.card
   const forms = formatForms(entry)
 
   const toggleExamples = () => setExamplesExpanded((prev) => !prev)
@@ -188,12 +190,12 @@ export default function VocabularyCard({
           {entry.genders.map((gender) => gender.article).join('/')}
         </span>
       )}
-      <span className="font-serif text-[19px] text-text-strong">{card.lemma}</span>
+      <span className="font-serif text-[19px] text-text-strong">{lemma}</span>
       {entry.phonetics && (
         <span className="font-mono text-[12px] text-text-dim">{entry.phonetics}</span>
       )}
-      {occurrence && occurrence.form.toLowerCase() !== card.lemma.toLowerCase() && (
-        <span className="text-[13px] text-text-dim">({occurrence.form})</span>
+      {word && word.form.toLowerCase() !== lemma.toLowerCase() && (
+        <span className="text-[13px] text-text-dim">({word.form})</span>
       )}
     </div>
   )
@@ -201,10 +203,8 @@ export default function VocabularyCard({
   const tags = (
     <div className="mt-0.5 flex flex-wrap items-baseline gap-2 text-[12px] text-text-dim">
       {entry.pos && <span>{entry.pos}</span>}
-      {card.level && <span className={`px-1 ${getLevelColor(card.level)}`}>{card.level}</span>}
-      {!occurrence && card.occurrences.length > 1 && (
-        <span className="text-accent">×{card.occurrences.length}</span>
-      )}
+      {level && <span className={`px-1 ${getLevelColor(level)}`}>{level}</span>}
+      {card && card.words.length > 1 && <span className="text-accent">×{card.words.length}</span>}
     </div>
   )
 
@@ -230,9 +230,16 @@ export default function VocabularyCard({
   )
 
   // Grid card used on the vocabulary page: the senses met in a sentence, the other senses of the
-  // entry behind a button, and every place the word occurred with what it means there
-  if (!occurrence) {
-    const meanings = new Set(card.occurrences.map((o) => o.meaning))
+  // entry behind a button, and every place the word was saved with what it means there
+  if (card) {
+    const meanings = new Set(card.words.map(meaningOf))
+    // A sentence saved twice with the same meaning (it is in two articles) is shown once, as last saved
+    const examples = card.words.filter(
+      (w, i) =>
+        card.words.findIndex(
+          (other) => other.sentence === w.sentence && meaningOf(other) === meaningOf(w),
+        ) === i,
+    )
     const cardDetails = (
       <>
         {forms && <p className="text-[12px] text-text-dim">{forms}</p>}
@@ -241,9 +248,9 @@ export default function VocabularyCard({
           {examplesButton}
           {examplesExpanded && (
             <ul className="mt-1 space-y-2">
-              {card.occurrences.map((o) => (
+              {examples.map((o) => (
                 <li key={o.id}>
-                  <p className="text-[13px] text-foreground">{o.meaning}</p>
+                  <p className="text-[13px] text-foreground">{meaningOf(o)}</p>
                   <p className="font-serif text-[14px] italic leading-relaxed text-text-dim">
                     {o.sentence}
                   </p>
@@ -273,31 +280,26 @@ export default function VocabularyCard({
           {removeButton}
         </div>
         <div className="mt-3">{cardDetails}</div>
-        <Attribution origin={card.origin} />
+        <Attribution origin={origin} />
       </div>
     )
   }
 
   // List row used under an article, headword left: the meaning in this sentence, the sentence
   // and the dictionary's examples
-  const occurrenceDetails = (
+  const wordDetails = (
     <>
-      <p className="text-[14px] text-foreground">{occurrence.meaning}</p>
+      <p className="text-[14px] text-foreground">{meaningOf(word)}</p>
       {forms && <p className="mt-1 text-[12px] text-text-dim">{forms}</p>}
       <div className="mt-1.5">
         {examplesButton}
         {examplesExpanded && (
           <div className="mt-1 space-y-0.5">
-            {[occurrence.sentence, ...examplesOf(entry, occurrence.meaning).slice(0, 3)].map(
-              (text) => (
-                <p
-                  key={text}
-                  className="font-serif text-[14px] italic leading-relaxed text-text-dim"
-                >
-                  {text}
-                </p>
-              ),
-            )}
+            {[word.sentence, ...examplesOf(entry, meaningOf(word)).slice(0, 3)].map((text) => (
+              <p key={text} className="font-serif text-[14px] italic leading-relaxed text-text-dim">
+                {text}
+              </p>
+            ))}
           </div>
         )}
       </div>
@@ -315,8 +317,8 @@ export default function VocabularyCard({
       </div>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          {occurrenceDetails}
-          <Attribution origin={card.origin} />
+          {wordDetails}
+          <Attribution origin={origin} />
         </div>
         <span className="hidden sm:block">{removeButton}</span>
       </div>

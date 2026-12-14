@@ -13,7 +13,7 @@ export const VOCABULARY_SORTS: { value: VocabularySort; label: string }[] = [
  *
  * - frequency: most saved first, ties broken alphabetically (mirrors the
  *   backend's own `count desc, lemma asc`, so it is the default)
- * - recent: most recently saved first, by the card's newest occurrence
+ * - recent: most recently saved first, by the card's newest saved word
  * - alphabetical: by lemma, accent-insensitive so German umlauts sort with
  *   their base letter rather than after z
  *
@@ -25,8 +25,8 @@ export function sortVocabularies(
 ): VocabularyCard[] {
   const byLemma = (a: VocabularyCard, b: VocabularyCard) =>
     a.lemma.localeCompare(b.lemma, undefined, { sensitivity: 'base' })
-  // Occurrences come newest first
-  const lastSaved = (card: VocabularyCard) => Date.parse(card.occurrences[0]?.created_at ?? '')
+  // Saved words come newest first
+  const lastSaved = (card: VocabularyCard) => Date.parse(card.words[0]?.created_at ?? '')
 
   const sorted = [...entries]
 
@@ -42,5 +42,5 @@ export function sortVocabularies(
     })
   }
 
-  return sorted.sort((a, b) => b.occurrences.length - a.occurrences.length || byLemma(a, b))
+  return sorted.sort((a, b) => b.words.length - a.words.length || byLemma(a, b))
 }
