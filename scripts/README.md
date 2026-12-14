@@ -32,6 +32,13 @@
   파일: test_token_usage.py
   역할: 토큰 사용량 추적 테스트. call_llm_with_tracking() 유틸이 prompt/completion 토큰을 제대로 기록하는지 확인하는 간단한 스크립트
   ────────────────────────────────────────
+  파일: migrate_saved_words.py
+  역할: 단어장 옮겨 적기 (이슈 #284). 카드(vocabulary_cards)와 나온 곳(vocabulary_occurrences)을 저장한 단어(saved_words) 한 컬렉션으로 옮김.
+    나온 곳 하나가 저장한 단어 한 줄이 됨. 옛 두 컬렉션은 읽기만 하고 그대로 둠. 같은 자리(사용자, 기사, span)에 둘 이상이면 가장 최근 것만 옮김.
+    새 API를 배포한 직후에 한 번 돌림. 다시 돌리면 그사이 지운 단어가 되살아남.
+    Usage: PYTHONPATH=server uv run python scripts/migrate_saved_words.py --dry-run
+           PYTHONPATH=server uv run python scripts/migrate_saved_words.py
+  ────────────────────────────────────────
   요약하면 dictionary 서비스의 각 단계를 독립적으로 검증하는 구조:
   - test_reduced_prompt → 1단계 (lemma 추출)
   - benchmark_entry_selection → 2단계 (entry+sense+subsense 선택, X.Y.Z 포맷)
