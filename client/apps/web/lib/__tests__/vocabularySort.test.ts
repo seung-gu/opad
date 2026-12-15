@@ -8,14 +8,12 @@ import { sortVocabularies } from '../vocabularySort'
 
 // A card saved count times, the newest at created_at
 function entry(lemma: string, count: number, created_at: string): VocabularyCard {
-  const occurrences = Array.from({ length: count }, (_, i) => ({
+  const words = Array.from({ length: count }, (_, i) => ({
     id: `${lemma}-${i}`,
     article_id: 'a1',
-    form: lemma,
     sentence: 's',
-    meaning: 'd',
-    related_words: null,
-    span_id: null,
+    sense: 'd',
+    subsense: null,
     created_at,
   }))
   return {
@@ -23,8 +21,8 @@ function entry(lemma: string, count: number, created_at: string): VocabularyCard
     language: 'German',
     lemma,
     entry: { pos: 'noun', genders: [], phonetics: null, forms: [], senses: [] },
-    origin: { source: 'api', pending: false, url: null, license: null, license_url: null },
-    occurrences,
+    origin: { source: 'api', url: null, license: null, license_url: null },
+    words,
   }
 }
 

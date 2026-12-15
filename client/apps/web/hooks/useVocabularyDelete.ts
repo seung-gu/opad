@@ -12,8 +12,8 @@ async function deleteAt(url: string): Promise<void> {
 /**
  * Custom hook for deleting saved words.
  *
- * - deleteVocabulary: a whole vocabulary card, with every place the word occurred
- * - deleteOccurrence: one place the word occurred; the server deletes a card left with none
+ * - deleteVocabulary: a whole vocabulary card, with every saved word in it
+ * - deleteWord: one saved word
  *
  * Both throw an Error with a message when the deletion fails.
  *
@@ -31,8 +31,7 @@ async function deleteAt(url: string): Promise<void> {
  */
 export function useVocabularyDelete() {
   const deleteVocabulary = (cardId: string) => deleteAt(`/api/dictionary/vocabularies/${cardId}`)
-  const deleteOccurrence = (occurrenceId: string) =>
-    deleteAt(`/api/dictionary/occurrences/${occurrenceId}`)
+  const deleteWord = (wordId: string) => deleteAt(`/api/dictionary/vocabulary/${wordId}`)
 
-  return { deleteVocabulary, deleteOccurrence }
+  return { deleteVocabulary, deleteWord }
 }

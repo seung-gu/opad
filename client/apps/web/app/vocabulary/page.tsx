@@ -103,7 +103,7 @@ export default function VocabularyPage() {
   }, [vocabularies, sort])
 
   // Calculate total and unique counts from the cards
-  const totalCount = vocabularies.reduce((sum, v) => sum + v.occurrences.length, 0)
+  const totalCount = vocabularies.reduce((sum, v) => sum + v.words.length, 0)
   const uniqueCount = vocabularies.length
 
   return (
@@ -167,8 +167,8 @@ export default function VocabularyPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                     <h2 className="font-serif text-[22px] text-text-strong">{language}</h2>
                     <span className="text-[12px] text-text-dim">
-                      {groups.reduce((sum, g) => sum + g.occurrences.length, 0)} saved ·{' '}
-                      {groups.length} unique
+                      {groups.reduce((sum, g) => sum + g.words.length, 0)} saved · {groups.length}{' '}
+                      unique
                     </span>
                   </div>
 

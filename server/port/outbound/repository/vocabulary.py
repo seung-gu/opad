@@ -1,49 +1,38 @@
-"""Port for vocabulary data access: vocabulary cards, each with its occurrences."""
+"""Port for vocabulary data access: the words a learner saved, one per place."""
 
 from typing import Protocol
 
 from domain.model.cefr import Level
-from domain.model.vocabulary import VocabularyCard
+from domain.model.vocabulary import SavedWord
 
 
 class VocabularyRepository(Protocol):
-    """Protocol for vocabulary data access. Cards come and go whole, with all their occurrences."""
+    """Protocol for vocabulary data access. A saved word is stored alone; cards are made from them when read."""
 
-    def save(self, card: VocabularyCard) -> bool:
-        """Insert or replace a card and its occurrences; occurrences no longer on the card are removed.
-
-        Returns False on failure.
-        """
+    def save(self, word: SavedWord) -> bool:
+        """Insert a saved word, or replace the one with its ID. Returns False on failure."""
         ...
 
-    def get(self, card_id: str) -> VocabularyCard | None:
-        """Get a card by its ID."""
+    def get(self, word_id: str) -> SavedWord | None:
+        """Get a saved word by its ID."""
         ...
 
-    def get_by_occurrence(self, occurrence_id: str) -> VocabularyCard | None:
-        """The card one of whose occurrences has this ID."""
+    def get_at(self, user_id: str, article_id: str, span_id: str) -> SavedWord | None:
+        """The word the user saved at this place of the article."""
         ...
 
-    def find_by_lemma(self, user_id: str, language: str, lemma: str) -> list[VocabularyCard]:
-        """The user's cards of this word: one per entry saved."""
-        ...
-
-    def delete(self, card_id: str) -> bool:
-        """Delete a card with its occurrences. Returns True if deleted, False if not found or on failure."""
-        ...
-
-    def find_cards(
+    def find(
         self,
         user_id: str,
         language: str | None = None,
+        lemma: str | None = None,
         article_id: str | None = None,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> list[VocabularyCard]:
-        """The user's cards, most occurrences first, then by lemma.
+    ) -> list[SavedWord]:
+        """The user's saved words, newest first: of a language, of a lemma, or saved from an article."""
+        ...
 
-        With article_id, only the cards that occurred in that article. A limit of 0 returns all.
-        """
+    def delete(self, word_ids: list[str]) -> bool:
+        """Delete the saved words with these IDs. Returns False on failure."""
         ...
 
     def find_lemmas(
@@ -53,8 +42,8 @@ class VocabularyRepository(Protocol):
         levels: list[Level] | None = None,
         limit: int = 50,
     ) -> list[str]:
-        """Lemmas of the user's cards, most occurrences first, then most recent.
+        """Lemmas of the user's saved words, most saved first, then most recent.
 
-        With levels, only cards at those levels count.
+        With levels, only words at those levels count.
         """
         ...

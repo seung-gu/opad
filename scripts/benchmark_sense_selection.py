@@ -149,7 +149,7 @@ def has_one_meaning(found: Word) -> bool:
 class Result:
     case: Case
     label: str = ""
-    definition: str = ""  # of what the LLM picked, as the occurrence keeps it
+    definition: str = ""  # of what the LLM picked, as the saved word keeps it
     fell_back: bool = False  # the LLM call failed and the default label was used
     dictionary_changed: bool = False
 

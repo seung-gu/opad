@@ -1,4 +1,4 @@
-"""Vocabulary routes: saving a looked-up word, the card list, deleting a card, and removing an occurrence."""
+"""Vocabulary routes: saving a looked-up word, deleting a saved word, the card list, and deleting a card."""
 
 import sys
 import unittest
@@ -124,7 +124,7 @@ class VocabularyRouteTest(unittest.TestCase):
 
 
 class TestAddVocabulary(VocabularyRouteTest):
-    def test_returns_the_card_with_this_occurrence_first(self):
+    def test_returns_the_saved_word(self):
         data = self.save(index={"entry": 1})
 
         self.assertNotIn("user_id", data)
@@ -132,28 +132,34 @@ class TestAddVocabulary(VocabularyRouteTest):
         self.assertEqual(data["entry"]["forms"], [{"name": "plural", "text": "Banken"}])
         self.assertEqual(data["entry"]["genders"], [{"name": "feminine", "article": "die"}])
         self.assertEqual(data["origin"], ORIGIN.model_dump(mode="json"))
-        [occurrence] = data["occurrences"]
+        self.assertEqual((data["sense"], data["subsense"]), ("financial institution", None))
         self.assertEqual(
-            (occurrence["article_id"], occurrence["form"], occurrence["meaning"], occurrence["span_id"]),
-            ("article-1", "Bank", "financial institution", "span-1"),
+            (data["article_id"], data["span_id"], data["form"], data["sentence"]),
+            ("article-1", "span-1", "Bank", "Ein Satz mit Bank."),
         )
-        self.assertEqual(occurrence["related_words"], ["Bank"])
+        self.assertEqual(data["related_words"], ["Bank"])
         self.assertIn(data["id"], self.repo.store)
 
-    def test_a_subsense_meaning_is_kept_on_the_occurrence(self):
+    def test_a_subsense_is_saved_with_its_sense(self):
         data = self.save(ZUG, index={"sense": 0, "subsense": 0})
 
-        self.assertEqual(data["occurrences"][0]["meaning"], "train")
+        self.assertEqual((data["sense"], data["subsense"]), ("something pulled along", "train"))
         self.assertEqual(data["entry"]["senses"][0]["subsenses"], [{"definition": "train", "examples": []}])
 
-    def test_same_meaning_from_the_same_article_replaces_the_occurrence(self):
+    def test_the_same_place_again_replaces_the_saved_word(self):
+        first = self.save(index={"entry": 0}, span_id="span-1")
+        second = self.save(index={"entry": 1}, span_id="span-1")
+
+        self.assertEqual(second["id"], first["id"])
+        self.assertEqual(second["sense"], "financial institution")
+        self.assertEqual(len(self.repo.store), 1)
+
+    def test_another_place_of_the_article_is_another_saved_word(self):
         first = self.save(span_id="span-1")
         second = self.save(span_id="span-9")
 
-        self.assertEqual(second["id"], first["id"])
-        [occurrence] = second["occurrences"]
-        self.assertEqual(occurrence["id"], first["occurrences"][0]["id"])
-        self.assertEqual(occurrence["span_id"], "span-9")
+        self.assertNotEqual(second["id"], first["id"])
+        self.assertEqual(len(self.repo.store), 2)
 
     def test_needs_the_lookup_from_the_search(self):
         request = save_request()
@@ -162,6 +168,13 @@ class TestAddVocabulary(VocabularyRouteTest):
         response = self.client.post("/dictionary/vocabulary", json=request)
 
         self.assertEqual(response.status_code, 422)
+
+    def test_needs_the_place_in_the_article(self):
+        for span_id in (None, ""):
+            response = self.client.post("/dictionary/vocabulary", json=save_request(span_id=span_id))
+
+            self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.repo.store, {})
 
     def test_an_index_outside_the_word_is_422(self):
         request = save_request()
@@ -181,7 +194,7 @@ class TestAddVocabulary(VocabularyRouteTest):
 
     def test_store_failure_returns_500(self):
         class FailingRepository(FakeVocabularyRepository):
-            def save(self, card):
+            def save(self, word):
                 return False
 
         app.dependency_overrides[get_vocabulary_service] = lambda: VocabularyService(FailingRepository())
@@ -194,17 +207,30 @@ class TestAddVocabulary(VocabularyRouteTest):
 
 class TestGetVocabulariesList(VocabularyRouteTest):
     def test_two_entries_of_one_word_are_two_cards(self):
-        self.save(article_id="article-1")
+        first = self.save(article_id="article-1")
         self.save(article_id="article-2")
         self.save(index={"entry": 1}, article_id="article-3")
 
         cards = self.cards()
 
         self.assertEqual(
-            [(c["entry"]["forms"][0]["text"], len(c["occurrences"])) for c in cards],
+            [(c["entry"]["forms"][0]["text"], len(c["words"])) for c in cards],
             [("Bänke", 2), ("Banken", 1)],
         )
-        self.assertEqual([o["article_id"] for o in cards[0]["occurrences"]], ["article-2", "article-1"])
+        self.assertEqual([w["article_id"] for w in cards[0]["words"]], ["article-2", "article-1"])
+        self.assertEqual(cards[0]["id"], first["id"])  # the word saved first
+
+    def test_a_card_has_the_word_once_and_its_saved_words_without_it(self):
+        self.save()
+
+        [card] = self.cards()
+
+        self.assertNotIn("user_id", card)
+        self.assertEqual((card["lemma"], card["language"], card["level"]), ("Bank", "German", "A2"))
+        self.assertEqual(card["origin"], ORIGIN.model_dump(mode="json"))
+        [word] = card["words"]
+        self.assertEqual(set(word), {"id", "article_id", "sentence", "sense", "subsense", "created_at"})
+        self.assertEqual((word["sentence"], word["sense"]), ("Ein Satz mit Bank.", "bench"))
 
     def test_a_sense_and_a_subsense_of_one_entry_are_one_card(self):
         self.save(ZUG, index={"sense": 0, "subsense": 0}, article_id="article-1")
@@ -212,19 +238,22 @@ class TestGetVocabulariesList(VocabularyRouteTest):
 
         [card] = self.cards()
 
-        self.assertEqual([o["meaning"] for o in card["occurrences"]], ["procession", "train"])
+        self.assertEqual(
+            [(w["sense"], w["subsense"]) for w in card["words"]],
+            [("procession", None), ("something pulled along", "train")],
+        )
 
     def test_language_filter(self):
-        self.save()
-        self.save(BANK_EN)
+        self.save(span_id="span-1")
+        self.save(BANK_EN, span_id="span-2")
 
         cards = self.cards("?language=English")
 
         self.assertEqual([c["lemma"] for c in cards], ["bank"])
 
     def test_pagination(self):
-        self.save()
-        self.save(ZUG)
+        self.save(span_id="span-1")
+        self.save(ZUG, span_id="span-2")
 
         self.assertEqual(len(self.cards("?skip=1&limit=50")), 1)
         self.assertEqual(self.cards("?skip=10&limit=50"), [])
@@ -247,15 +276,17 @@ class TestGetVocabulariesList(VocabularyRouteTest):
 
 
 class TestDeleteVocabularyCard(VocabularyRouteTest):
-    def test_deletes_the_card_with_all_its_occurrences(self):
+    def test_deletes_every_saved_word_of_the_card(self):
         self.save(article_id="article-1")
-        card = self.save(article_id="article-2")
+        self.save(article_id="article-2")
+        self.save(index={"entry": 1}, article_id="article-3")
+        [bench, _] = self.cards()
 
-        response = self.client.delete(f"/dictionary/vocabularies/{card['id']}")
+        response = self.client.delete(f"/dictionary/vocabularies/{bench['id']}")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["message"], "Vocabulary deleted successfully")
-        self.assertEqual(self.cards(), [])
+        self.assertEqual([c["entry"]["forms"][0]["text"] for c in self.cards()], ["Banken"])
 
     def test_not_found(self):
         response = self.client.delete("/dictionary/vocabularies/nonexistent-id")
@@ -264,26 +295,26 @@ class TestDeleteVocabularyCard(VocabularyRouteTest):
         self.assertEqual(response.json()["detail"], "Vocabulary not found")
 
     def test_permission_denied(self):
-        card = self.save()
+        word = self.save()
         app.dependency_overrides[get_current_user_required] = lambda: mock_user("someone-else")
 
-        response = self.client.delete(f"/dictionary/vocabularies/{card['id']}")
+        response = self.client.delete(f"/dictionary/vocabularies/{word['id']}")
 
         self.assertEqual(response.status_code, 403)
-        self.assertIn(card["id"], self.repo.store)
+        self.assertIn(word["id"], self.repo.store)
 
     def test_store_failure_returns_500(self):
-        card = self.save()
+        word = self.save()
 
         class FailingRepository(FakeVocabularyRepository):
-            def delete(self, card_id):
+            def delete(self, word_ids):
                 return False
 
         failing = FailingRepository()
         failing.store = self.repo.store
         app.dependency_overrides[get_vocabulary_service] = lambda: VocabularyService(failing)
 
-        response = self.client.delete(f"/dictionary/vocabularies/{card['id']}")
+        response = self.client.delete(f"/dictionary/vocabularies/{word['id']}")
 
         self.assertEqual(response.status_code, 500)
 
@@ -295,43 +326,43 @@ class TestDeleteVocabularyCard(VocabularyRouteTest):
         self.assertEqual(response.status_code, 401)
 
 
-class TestDeleteOccurrence(VocabularyRouteTest):
-    def test_removes_one_occurrence(self):
+class TestDeleteVocabularyWord(VocabularyRouteTest):
+    def test_deletes_the_one_saved_word(self):
         self.save(article_id="article-1")
-        card = self.save(article_id="article-2")
+        word = self.save(article_id="article-2")
 
-        response = self.client.delete(f"/dictionary/occurrences/{card['occurrences'][0]['id']}")
+        response = self.client.delete(f"/dictionary/vocabulary/{word['id']}")
 
         self.assertEqual(response.status_code, 200)
-        [left] = self.cards()
-        self.assertEqual([o["article_id"] for o in left["occurrences"]], ["article-1"])
+        [card] = self.cards()
+        self.assertEqual([w["article_id"] for w in card["words"]], ["article-1"])
 
-    def test_removing_the_last_occurrence_deletes_the_card(self):
-        card = self.save()
+    def test_deleting_the_last_saved_word_leaves_no_card(self):
+        word = self.save()
 
-        response = self.client.delete(f"/dictionary/occurrences/{card['occurrences'][0]['id']}")
+        response = self.client.delete(f"/dictionary/vocabulary/{word['id']}")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.cards(), [])
 
     def test_not_found(self):
-        response = self.client.delete("/dictionary/occurrences/nonexistent-id")
+        response = self.client.delete("/dictionary/vocabulary/nonexistent-id")
 
         self.assertEqual(response.status_code, 404)
 
     def test_permission_denied(self):
-        card = self.save()
+        word = self.save()
         app.dependency_overrides[get_current_user_required] = lambda: mock_user("someone-else")
 
-        response = self.client.delete(f"/dictionary/occurrences/{card['occurrences'][0]['id']}")
+        response = self.client.delete(f"/dictionary/vocabulary/{word['id']}")
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(self.repo.get(card["id"]).count, 1)
+        self.assertIn(word["id"], self.repo.store)
 
     def test_requires_authentication(self):
         app.dependency_overrides[get_current_user_required] = deny
 
-        response = self.client.delete("/dictionary/occurrences/some-id")
+        response = self.client.delete("/dictionary/vocabulary/some-id")
 
         self.assertEqual(response.status_code, 401)
 

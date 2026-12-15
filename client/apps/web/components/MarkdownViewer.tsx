@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { split } from 'sentence-splitter'
-import { Occurrence, VocabularyCard, WordLookup } from '@opad/libs'
+import { SavedWord, WordLookup } from '@opad/libs'
 import { fetchWithAuth } from '@/lib/api'
 
 // Data attribute constants to avoid duplication
@@ -39,14 +39,21 @@ function sourceLink(href: string, text: string): HTMLAnchorElement {
 // Cache key (module-level pure function, no component state dependency)
 const wordSentenceKey = (w: string, s: string) => `${w.toLowerCase()}:${s.toLowerCase()}`
 
-// The definition the lookup picked for the sentence: a sense, or one of its subsenses
-function meaningOf(lookup: WordLookup): string {
+// What the lookup found for the sentence, as a saved word keeps it: the entry, its sense, and the
+// subsense when one was picked
+function foundIn(
+  lookup: WordLookup,
+): Pick<SavedWord, 'lemma' | 'entry' | 'sense' | 'subsense' | 'origin'> {
   const entry = lookup.word.entries[lookup.index.entry]
   const sense = entry.senses[lookup.index.sense]
-  if (lookup.index.subsense == null) {
-    return sense.definition
+  const subsense = lookup.index.subsense == null ? null : sense.subsenses[lookup.index.subsense]
+  return {
+    lemma: lookup.word.lemma,
+    entry,
+    sense: sense.definition,
+    subsense: subsense?.definition,
+    origin: lookup.word.origin,
   }
-  return sense.subsenses[lookup.index.subsense].definition
 }
 
 interface MarkdownViewerProps {
@@ -54,8 +61,8 @@ interface MarkdownViewerProps {
   language?: string // Target language for dictionary API lookups
   dark?: boolean // If true, use dark mode styles (for dark backgrounds)
   articleId?: string // Article ID for vocabulary
-  cards?: VocabularyCard[] // Cards of the words saved from this article
-  onAddVocabulary?: (card: VocabularyCard) => void // Callback with the card a word was saved to
+  words?: SavedWord[] // The words saved from this article
+  onAddVocabulary?: (word: SavedWord) => void // Callback with the word as it was saved
   onTokenUsageUpdate?: () => void // Callback to refresh token usage after dictionary search
   clickable?: boolean // If false, words are not clickable (default: true)
 }
@@ -65,7 +72,7 @@ export default function MarkdownViewer({
   language,
   dark = false,
   articleId,
-  cards = [],
+  words = [],
   onAddVocabulary,
   onTokenUsageUpdate,
   clickable = true,
@@ -78,28 +85,10 @@ export default function MarkdownViewer({
   const containerRef = useRef<HTMLDivElement>(null)
   const spanIdCounterRef = useRef<number>(0) // Counter for generating unique span IDs
   const loadingWordsRef = useRef<Set<string>>(new Set()) // Synchronous loading state tracking
+  // The saved word by each span it highlights: the span it was saved at and those of its related words
+  const [savedBySpan, setSavedBySpan] = useState<Map<string, SavedWord>>(new Map())
 
-  // Helper: The occurrence saving this lookup would replace, as the server's card.add finds it: the same
-  // meaning from this article, or for a word the LLM wrote (its meaning in other words each time)
-  // any occurrence from this article on the LLM card of the same part of speech
-  const findSavedOccurrence = useCallback(
-    (lookup: WordLookup, meaning: string): Occurrence | undefined => {
-      const writtenByLlm = lookup.word.origin.source === 'llm'
-      const pos = lookup.word.entries[lookup.index.entry].pos
-      for (const card of cards) {
-        if (card.lemma !== lookup.word.lemma) continue
-        if (writtenByLlm && (card.origin.source !== 'llm' || card.entry.pos !== pos)) continue
-        const saved = card.occurrences.find(
-          (o) => o.article_id === articleId && (writtenByLlm || o.meaning === meaning),
-        )
-        if (saved) return saved
-      }
-      return undefined
-    },
-    [cards, articleId],
-  )
-
-  // Helper: Save the looked-up word where it occurred
+  // Helper: Save the looked-up word at the place it occurred
   const handleAddVocabularyClick = useCallback(
     async (lookup: WordLookup, word: string, sentence: string, spanId: string) => {
       try {
@@ -111,13 +100,13 @@ export default function MarkdownViewer({
             article_id: articleId,
             form: word,
             sentence,
-            span_id: spanId || undefined,
+            span_id: spanId,
           }),
         })
 
         if (response.ok) {
-          const card: VocabularyCard = await response.json()
-          onAddVocabulary?.(card)
+          const saved: SavedWord = await response.json()
+          onAddVocabulary?.(saved)
         }
       } catch (error) {
         console.error('Failed to add vocabulary:', error)
@@ -126,15 +115,15 @@ export default function MarkdownViewer({
     [articleId, onAddVocabulary],
   )
 
-  // Helper: Remove the saved occurrence
-  const handleRemoveVocabularyClick = useCallback(async (occurrenceId: string) => {
+  // Helper: Remove the saved word
+  const handleRemoveVocabularyClick = useCallback(async (wordId: string) => {
     try {
-      const response = await fetchWithAuth(`/api/dictionary/occurrences/${occurrenceId}`, {
+      const response = await fetchWithAuth(`/api/dictionary/vocabulary/${wordId}`, {
         method: 'DELETE',
       })
 
       if (response.ok) {
-        globalThis.dispatchEvent(new CustomEvent('vocabulary-removed', { detail: occurrenceId }))
+        globalThis.dispatchEvent(new CustomEvent('vocabulary-removed', { detail: wordId }))
       }
     } catch (error) {
       console.error('Failed to remove vocabulary:', error)
@@ -262,31 +251,35 @@ export default function MarkdownViewer({
 
   const handleWordClick = useCallback(
     async (spanId: string, word: string) => {
-      // Toggle this specific span
-      const isOpening = !openSpanIds.has(spanId)
-      setOpenSpanIds((prev) => {
-        const next = new Set(prev)
-        if (next.has(spanId)) {
-          next.delete(spanId)
-        } else {
-          next.add(spanId)
-        }
-        return next
-      })
-
-      // If closing, no need to fetch
-      if (!isOpening) {
-        return
-      }
-
       // Extract sentence context early (needed for cache key lookups)
       const spanElement = containerRef.current?.querySelector(
         `[data-span-id="${spanId}"]`,
       ) as HTMLElement
       const sentence = spanElement ? extractSentence(spanElement) : ''
+      const key = wordSentenceKey(word, sentence)
+
+      // An open span shows nothing once the word saved there is removed, if it was never looked up:
+      // a click then opens it again
+      const saved = savedBySpan.has(spanId)
+      const shown = saved || lookups[key] !== undefined || loadingWordsRef.current.has(key)
+      const isOpening = !openSpanIds.has(spanId) || !shown
+      setOpenSpanIds((prev) => {
+        const next = new Set(prev)
+        if (isOpening) {
+          next.add(spanId)
+        } else {
+          next.delete(spanId)
+        }
+        return next
+      })
+
+      // If closing, no need to fetch. A word saved at this place is shown as it was saved,
+      // without looking it up again
+      if (!isOpening || saved) {
+        return
+      }
 
       // Already looked up in this sentence, also when it was clicked as a related word
-      const key = wordSentenceKey(word, sentence)
       if (lookups[key]) {
         return
       }
@@ -320,7 +313,7 @@ export default function MarkdownViewer({
         return next
       })
     },
-    [language, openSpanIds, lookups, loadingWords],
+    [language, openSpanIds, lookups, loadingWords, savedBySpan],
   )
 
   // Store handleWordClick ref for event delegation (avoid stale closure)
@@ -437,11 +430,19 @@ export default function MarkdownViewer({
       el.classList.remove(CSS_CLASS.VOCAB_SAVED)
     })
 
-    // Process each place a word was saved from in this article
-    const occurrences = cards
-      .flatMap((card) => card.occurrences)
-      .filter((o) => o.article_id === articleId)
-    occurrences.forEach((v) => {
+    const highlighted = new Map<string, SavedWord>()
+    const highlight = (span: HTMLElement, saved: SavedWord) => {
+      span.classList.add(CSS_CLASS.VOCAB_SAVED)
+      const highlightedId = span.getAttribute(DATA_ATTR.SPAN_ID)
+      if (!highlightedId) return
+      // The word saved at a span is the one shown there, also when the span is a related word of another
+      if (highlightedId === saved.span_id || !highlighted.has(highlightedId)) {
+        highlighted.set(highlightedId, saved)
+      }
+    }
+
+    // Process each word saved from this article
+    words.forEach((v) => {
       if (!v.span_id) return
 
       const spanId = v.span_id
@@ -453,7 +454,7 @@ export default function MarkdownViewer({
       if (!clickedSpan) return
 
       // Always highlight the clicked word itself
-      clickedSpan.classList.add(CSS_CLASS.VOCAB_SAVED)
+      highlight(clickedSpan, v)
 
       // If related_words exist, also highlight surrounding related words
       if (!v.related_words || v.related_words.length === 0) return
@@ -490,7 +491,7 @@ export default function MarkdownViewer({
           const word = span.getAttribute(DATA_ATTR.WORD)
 
           if (word && word.toLowerCase() === targetWord.toLowerCase()) {
-            span.classList.add(CSS_CLASS.VOCAB_SAVED)
+            highlight(span, v)
             found = true
             break
           }
@@ -511,7 +512,7 @@ export default function MarkdownViewer({
           const word = span.getAttribute(DATA_ATTR.WORD)
 
           if (word && word.toLowerCase() === targetWord.toLowerCase()) {
-            span.classList.add(CSS_CLASS.VOCAB_SAVED)
+            highlight(span, v)
             found = true
             break
           }
@@ -520,7 +521,8 @@ export default function MarkdownViewer({
         if (!found) break // If we can't find a word, stop searching
       }
     })
-  }, [cards, articleId])
+    setSavedBySpan(highlighted)
+  }, [words])
 
   // Update definition visibility when openSpanIds change
   useEffect(() => {
@@ -564,9 +566,12 @@ export default function MarkdownViewer({
       const loadKey = wordSentenceKey(word, sentence)
       const lookup = lookups[loadKey]
       const isLoading = loadingWords.has(loadKey) || loadingWordsRef.current.has(loadKey)
+      // The word saved at this place is shown as it was saved; else what the lookup found
+      const saved = savedBySpan.get(spanId)
+      const found = saved ?? (lookup ? foundIn(lookup) : null)
 
-      // Only show if loading or looked up
-      if (isLoading || lookup !== undefined) {
+      // Only show if saved, loading or looked up
+      if (saved || isLoading || lookup !== undefined) {
         const afterWord = span.nextSibling
         const defSpan = document.createElement('span')
         defSpan.className = 'word-definition'
@@ -575,7 +580,7 @@ export default function MarkdownViewer({
         const strong = document.createElement('strong')
         defSpan.appendChild(strong)
 
-        if (!lookup) {
+        if (!found) {
           strong.textContent = word
           defSpan.appendChild(document.createTextNode(': '))
           if (isLoading) {
@@ -586,15 +591,11 @@ export default function MarkdownViewer({
             defSpan.appendChild(document.createTextNode(NOT_FOUND))
           }
         } else {
-          const meaning = meaningOf(lookup)
-          const articles = lookup.word.entries[lookup.index.entry].genders
-            .map((gender) => gender.article)
-            .join('/')
-          strong.textContent = articles ? `${articles} ${lookup.word.lemma}` : lookup.word.lemma
-          defSpan.appendChild(document.createTextNode(': ' + meaning))
+          const articles = found.entry.genders.map((gender) => gender.article).join('/')
+          strong.textContent = articles ? `${articles} ${found.lemma}` : found.lemma
+          defSpan.appendChild(document.createTextNode(': ' + (found.subsense ?? found.sense)))
 
           if (articleId && onAddVocabulary) {
-            const saved = findSavedOccurrence(lookup, meaning)
             const button = document.createElement('button')
             button.className = saved ? 'vocab-btn vocab-remove' : 'vocab-btn vocab-add'
             button.setAttribute(
@@ -607,7 +608,7 @@ export default function MarkdownViewer({
               e.stopPropagation()
               if (saved) {
                 handleRemoveVocabularyClick(saved.id)
-              } else {
+              } else if (lookup) {
                 handleAddVocabularyClick(lookup, word, sentence, spanId)
               }
             })
@@ -615,7 +616,7 @@ export default function MarkdownViewer({
           }
 
           // Wiktionary's license and the dictionary API ask for the source to be shown wherever its text is
-          const origin = lookup.word.origin
+          const origin = found.origin
           if (origin.source === 'api' && origin.url) {
             const source = document.createElement('span')
             source.className = 'word-source'
@@ -644,7 +645,7 @@ export default function MarkdownViewer({
     loadingWords,
     articleId,
     onAddVocabulary,
-    findSavedOccurrence,
+    savedBySpan,
     handleAddVocabularyClick,
     handleRemoveVocabularyClick,
   ])

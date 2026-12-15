@@ -4,7 +4,7 @@ from logging import getLogger
 
 from pymongo.errors import PyMongoError
 
-from adapter.outbound.mongodb.connection import COLLECTION_NAME, VOCABULARY_CARDS_COLLECTION_NAME
+from adapter.outbound.mongodb.connection import COLLECTION_NAME, SAVED_WORDS_COLLECTION_NAME
 
 logger = getLogger(__name__)
 
@@ -56,11 +56,11 @@ def get_database_stats(db) -> dict | None:
 
 
 def get_vocabulary_stats(db) -> dict | None:
-    """Get vocabulary card collection statistics: one document per card."""
+    """Get saved words collection statistics: one document per saved word."""
     try:
-        collection = db[VOCABULARY_CARDS_COLLECTION_NAME]
+        collection = db[SAVED_WORDS_COLLECTION_NAME]
 
-        coll_stats = db.command("collStats", VOCABULARY_CARDS_COLLECTION_NAME)
+        coll_stats = db.command("collStats", SAVED_WORDS_COLLECTION_NAME)
 
         total_count = collection.count_documents({})
 
