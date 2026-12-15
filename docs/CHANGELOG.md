@@ -1,9 +1,12 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+릴리스마다 사용자가 알아챌 변화를 새것부터 적는다. 릴리스 PR(dev → main)을 머지하면 배포된다.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+- **major**: 사용자가 뭔가 해야 한다 (다시 로그인, 앱 업데이트 필수). 또는 옛 웹·앱이 새 API와 돌지 않는다
+- **minor**: 새 기능이 생기거나 화면·동작이 달라진다. 사용자가 할 일은 없다
+- **patch**: 동작은 같은데 고쳐지거나 빨라지거나 가벼워졌다
+
+0.18.0까지는 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 형식으로 적었다. v0.19.0은 태그만 있고 항목이 없다.
 
 ## [0.18.0] - 2026-02-23
 

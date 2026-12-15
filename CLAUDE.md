@@ -34,6 +34,7 @@ diff만 보고 리뷰하지 않는다. 먼저 이 프로젝트의 구조를 여�
 해당 작업을 시작하기 전에 그 스킬을 먼저 읽는다.
 - 이슈(티켓, 에픽)를 만들거나 고칠 때: `ticket` (`.claude/skills/ticket/SKILL.md`)
 - 브랜치, 커밋, push, rebase, PR: `git` (`.claude/skills/git/SKILL.md`)
+- 릴리스(main으로 가는 PR, 버전, 태그): `release` (`.claude/skills/release/SKILL.md`)
 - 코드 리뷰를 돌리거나 결과를 정리할 때: `review` (`.claude/skills/review/SKILL.md`)
 - 테스트와 검사를 돌릴 때: `test` (`.claude/skills/test/SKILL.md`)
 - 코드 변경에 맞춰 문서를 고칠 때: `docs` (`.claude/skills/docs/SKILL.md`)
