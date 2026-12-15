@@ -84,8 +84,8 @@ Dependencies are split by service in `pyproject.toml`:
 uv pip install -e ".[api,worker]"
 
 # Docker (service-specific)
-# Dockerfile.api:  pip install -e ".[api]"
-# Dockerfile.worker: uv sync --locked --extra worker   (installs exactly what uv.lock holds)
+# Dockerfile.api:    uv sync --locked --extra api      (torch from the PyTorch CPU index on Linux)
+# Dockerfile.worker: uv sync --locked --extra worker   (both install exactly what uv.lock holds)
 ```
 
 ### Python Commands

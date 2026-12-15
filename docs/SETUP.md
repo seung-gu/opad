@@ -232,11 +232,9 @@ API 서비스는 Stanza NLP를 통해 PyTorch CPU 텐서를 사용하는데, 기
 # 1. jemalloc 라이브러리 설치
 RUN apt-get install -y libjemalloc2
 
-# 2. PyTorch CPU-only wheel (Linux 기본 wheel은 CUDA stub 포함 ~955MB)
-RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
-RUN pip install --upgrade-strategy=only-if-needed -e ".[api]"
-#                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-# 필수: 두 번째 pip이 PyPI에서 GPU wheel로 덮어쓰는 것을 방지
+# 2. uv.lock대로 설치. Linux에서는 lock이 torch를 PyTorch CPU 저장소에서 받는다
+#    (pyproject.toml의 tool.uv.sources. Linux 기본 wheel은 CUDA stub 포함 ~955MB)
+RUN uv sync --locked --no-build --no-dev --no-install-project --no-cache --extra api
 
 # 3. jemalloc을 시스템 malloc 자리에 끼워넣기
 ENV LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2
