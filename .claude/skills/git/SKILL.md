@@ -45,4 +45,4 @@ git push --force-with-lease
 - 이슈가 이 PR로 끝나면 `Closes #`, 남은 일이 있으면 `Refs #`. dev로 머지되면 CI가 `Closes`에 적힌 이슈를 닫는다
 
 ## 릴리스 PR (`dev` → `main`)
-- `release` 스킬(`.claude/skills/release/SKILL.md`)을 따른다. 버전 고르기, CHANGELOG와 버전을 올리는 PR, 제목 `Release vX.Y.Z: dev to main`, 머지 뒤 태그까지 그 스킬에 있다
+- `release` 스킬(`.claude/skills/release/SKILL.md`)을 따른다. 버전 고르기, 제목 `Release vX.Y.Z: dev to main`, 머지 뒤 GitHub Release와 태그까지 그 스킬에 있다

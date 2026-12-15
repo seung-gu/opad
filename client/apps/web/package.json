@@ -1,6 +1,5 @@
 {
   "name": "@opad/web",
-  "version": "0.20.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 8000",

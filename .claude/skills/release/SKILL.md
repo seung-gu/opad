@@ -1,18 +1,19 @@
 ---
 name: release
-description: OPAD를 main으로 릴리스할 때 읽는다. 지난 릴리스 뒤 바뀐 것으로 다음 버전을 고르고, CHANGELOG와 버전을 올리는 PR, 릴리스 PR(dev → main), 머지 뒤 태그까지. 릴리스, 릴리즈, 버전, 태그, main PR을 말할 때.
+description: OPAD를 main으로 릴리스할 때 읽는다. 지난 릴리스 뒤 바뀐 것으로 다음 버전을 고르고, 릴리스 PR(dev → main), 머지 뒤 Action이 만드는 GitHub Release와 태그까지. 릴리스, 릴리즈, 버전, 태그, main PR을 말할 때.
 ---
 
 # 릴리스
 
-릴리스 PR(`dev` → `main`)을 머지하면 Railway가 배포한다. 버전은 네 곳에 같은 값으로 적는다.
+릴리스 PR(`dev` → `main`)을 머지하면 Railway가 배포한다. 버전과 변경 내용은 GitHub Release와 그 태그에만 둔다. 릴리스 때 저장소 파일은 고치지 않는다. dev와 main은 PR 없이 push할 수 없어서, 파일을 고치면 PR이 하나 더 생긴다.
 
 | 곳 | 예 |
 |---|---|
-| 릴리스 PR 제목 | `Release v0.20.0: dev to main` |
-| `docs/CHANGELOG.md` | `## v0.20.0 · minor · 2026-12-15` |
-| `pyproject.toml`, `client/apps/web/package.json`의 `version` | `0.20.0`. API는 이 값을 `/` 응답과 API 문서에 보여 준다 |
-| main 머지 커밋의 태그 | `v0.20.0` |
+| 릴리스 PR 제목 | `Release v0.21.0: dev to main` |
+| GitHub Release와 태그 | `v0.21.0`, main 머지 커밋에 |
+| API `/` 응답의 `version` | 배포된 커밋 앞 7자리 (Railway가 넣는 `RAILWAY_GIT_COMMIT_SHA`) |
+
+`pyproject.toml`의 `version`은 `0.0.0`에 고정이다. 릴리스 버전이 아니다.
 
 ## 버전 고르기
 Semantic Versioning. 코드를 얼마나 바꿨는지가 아니라 사용자가 무엇을 알아채는지로 정한다. 지난 릴리스 뒤 main에 들어갈 PR을 모두 읽고, 그중 가장 높은 레벨을 고른다.
@@ -34,28 +35,30 @@ Semantic Versioning. 코드를 얼마나 바꿨는지가 아니라 사용자가 
    git log --first-parent --format='%h %s' <지난 태그>..origin/dev | grep 'Merge pull request'
    ```
 2. PR을 하나씩 읽고 레벨을 정한다. 문서와 `.claude/`만 바뀌었으면 릴리스가 필요 없다고 알리고 멈춘다
-3. 버전, 레벨, 한 줄 이유, CHANGELOG 항목을 사용자에게 보이고 허락을 받는다. 허락 전에는 아무것도 쓰지 않는다
-4. 릴리스 준비 PR을 dev로 올린다. 브랜치는 `chore/release-vX.Y.Z`, 커밋은 하나 (`chore: release vX.Y.Z`)
-   - `docs/CHANGELOG.md`: 맨 위 항목 위에 새 항목
-   - `pyproject.toml`과 `client/apps/web/package.json`의 `version`
-   - `uv lock`: lock에도 프로젝트 버전이 있다. 안 하면 `uv sync --locked`가 실패한다
-   - API 문서의 버전: `pnpm export:openapi && pnpm generate:types`. 안 하면 CI의 `API types up to date`가 실패한다
-5. 준비 PR이 머지되면 릴리스 PR(dev → main)을 올린다. 제목은 `Release vX.Y.Z: dev to main`. 본문 첫머리 `## 버전`에 번호, 레벨, 이유를 쓰고, 그 아래는 들어가는 PR, 배포하면 바뀌는 것, 배포 직후 할 일
-6. 릴리스 PR이 머지되면 main의 머지 커밋에 태그를 단다
+3. 버전, 레벨, 한 줄 이유, 변경 내용을 사용자에게 보이고 허락을 받는다
+4. 릴리스 PR(dev → main)을 올린다. 제목은 `Release vX.Y.Z: dev to main` 그대로 쓴다 (Action이 여기서 버전을 읽는다). 본문 순서:
+   - `## 버전`: 번호, 레벨, 이유
+   - `## 변경 사항`: 아래 "변경 내용" 형식. 머지 뒤 Action이 이 글을 GitHub Release 본문으로 쓴다. 이 제목도 그대로 쓴다
+   - 들어가는 PR, 배포하면 바뀌는 것, 배포 직후 할 일
+5. 릴리스 PR이 머지되면 `.github/workflows/release.yml`이 main 머지 커밋에 GitHub Release와 태그를 만든다
+   - PR 제목에서 버전을, 본문 `## 변경 사항`에서 Release 본문을 읽고, 그 아래에 지난 태그 뒤 머지된 PR 목록을 GitHub가 붙인다
+   - 제목이 `Release vX.Y.Z: dev to main`이 아니거나, 버전이 지난 태그보다 높지 않거나, `## 변경 사항`이 비었으면 Release를 만들지 않고 실패한다
+6. Release가 생겼는지 확인한다 (`gh release view vX.Y.Z`). 배포가 끝나면 API `/` 응답의 `version`이 main 머지 커밋 앞 7자리인지 본다
+7. Action이 실패했으면 원인을 고친 뒤 같은 일을 손으로 한다
    ```bash
-   git fetch origin
-   git tag -a vX.Y.Z -m "<CHANGELOG 항목 첫 줄을 줄인 것>" origin/main
-   git push origin vX.Y.Z
+   git fetch origin --tags
+   gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title vX.Y.Z \
+     --notes "$(cat <변경 내용 파일>)" --generate-notes --notes-start-tag <지난 태그>
    ```
-7. 배포가 끝나면 API `/` 응답의 `version`이 새 버전인지 확인한다
+   - `--notes-start-tag`가 없으면 GitHub가 지난 Release부터 세어, Release가 없던 태그 뒤로는 PR 목록이 너무 길어진다
 
-`.claude/hooks/check_release_tag.py`는 `git tag v…`를 막는다: 세 자리가 아닐 때, 지난 릴리스보다 높지 않을 때, 태그를 다는 커밋의 CHANGELOG에 항목이 없을 때, `pyproject.toml`이나 웹 `package.json`의 버전이 다를 때.
+손으로 만들 때는 `.claude/hooks/check_release_tag.py`가 `gh release create v…`와 `git tag v…`를 막는다: 세 자리가 아닐 때, 지난 릴리스보다 높지 않을 때.
 
-## CHANGELOG 항목
-제목 한 줄, 사용자가 알아챌 변화마다 한 줄. 전과 무엇이 달라졌는지 쓴다. 커밋 해시, 파일 이름, PR 번호는 쓰지 않는다. 날짜는 릴리스하는 날이다.
+## 변경 내용
+레벨과 한 줄 이유, 그 아래 사용자가 알아챌 변화마다 한 줄. 전과 무엇이 달라졌는지 쓴다. 커밋 해시, 파일 이름, PR 번호는 쓰지 않는다 (PR 목록은 GitHub가 붙인다).
 
 ```
-## v0.20.0 · minor · 2026-12-15
+**minor**: 단어장 카드와 기사 화면의 동작이 달라졌다.
 
 - 단어장 카드가 뜻마다가 아니라 사전 항목마다 한 장이 된다.
 ```

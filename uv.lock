@@ -3284,7 +3284,7 @@ wheels = [
 
 [[package]]
 name = "opad"
-version = "0.20.0"
+version = "0.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastmcp" },

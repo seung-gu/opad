@@ -6,7 +6,6 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import tomllib
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -32,10 +31,9 @@ setup_structured_logging()
 
 logger = logging.getLogger(__name__)
 
-# Read version from pyproject.toml (single source of truth)
-_project_root = _src_path.parent
-with open(_project_root / "pyproject.toml", "rb") as f:
-    VERSION = tomllib.load(f)["project"]["version"]
+# Release versions live in git tags and GitHub Releases, which the image cannot read (no .git).
+# Show the deployed commit instead: Railway sets it, anywhere else it is "dev".
+VERSION = os.getenv("RAILWAY_GIT_COMMIT_SHA", "dev")[:7]
 
 SERVICE_NAME = "One Story A Day API"
 
