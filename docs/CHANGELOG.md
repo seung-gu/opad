@@ -1,9 +1,20 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+릴리스마다 사용자가 알아챌 변화를 새것부터 적는다. 릴리스 PR(dev → main)을 머지하면 배포된다.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+- **major**: 사용자가 뭔가 해야 한다 (다시 로그인, 앱 업데이트 필수). 또는 옛 웹·앱이 새 API와 돌지 않는다
+- **minor**: 새 기능이 생기거나 화면·동작이 달라진다. 사용자가 할 일은 없다
+- **patch**: 동작은 같은데 고쳐지거나 빨라지거나 가벼워졌다
+
+0.18.0까지는 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) 형식으로 적었다. v0.19.0은 태그만 있고 항목이 없다.
+
+## v0.20.0 · minor · 2026-12-15
+
+- 단어장 카드가 뜻마다가 아니라 사전 항목마다 한 장이 되고, 카드에 그 단어를 만난 문장이 남는다.
+- 카드는 문장에서 만난 뜻만 보여 주고, 나머지 뜻은 "Other senses"를 눌러 펼친다.
+- 사전 팝업과 카드에 Wiktionary 출처와 라이선스가 작게 표시된다.
+- 기사에서 저장한 단어를 다시 누르면 사전을 새로 찾지 않고 저장해 둔 내용을 바로 보여 준다.
+- 카드 예문은 같은 문장과 뜻을 한 번만 보여 준다.
 
 ## [0.18.0] - 2026-02-23
 
