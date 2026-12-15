@@ -6,15 +6,15 @@ export const dynamic = 'force-dynamic'
 export const fetchCache = 'force-no-store'
 
 /**
- * Delete one occurrence of a saved word
+ * Delete one saved word
  */
 export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
-    const occurrenceId = params.id
+    const wordId = params.id
 
     // Forward request to FastAPI
-    const response = await fetchFromApi(`${apiBaseUrl}/dictionary/occurrences/${occurrenceId}`, {
+    const response = await fetchFromApi(`${apiBaseUrl}/dictionary/vocabulary/${wordId}`, {
       method: 'DELETE',
       authorization: request.headers.get('Authorization'),
     })
@@ -27,7 +27,7 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ id
     const data = await response.json()
     return NextResponse.json(data)
   } catch (error: unknown) {
-    console.error('[Occurrence API] Error:', error)
+    console.error('[Vocabulary API] Error:', error)
     const message = error instanceof Error ? error.message : String(error)
     return NextResponse.json({ error: 'Internal server error', message }, { status: 500 })
   }

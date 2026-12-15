@@ -2,7 +2,7 @@ import React from 'react'
 import { describe, it, expect } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import VocabularyCard from '../VocabularyCard'
-import { Sense, VocabularyCard as Card } from '@opad/libs'
+import { SavedWord, Sense, VocabularyCard as Card } from '@opad/libs'
 
 function sense(definition: string, subsenses: string[] = []): Sense {
   return {
@@ -19,22 +19,23 @@ function card(senses: Sense[], meanings: string[]): Card {
     lemma: 'abschneiden',
     level: 'B2',
     entry: { forms: [], genders: [], phonetics: null, pos: 'verb', senses },
-    occurrences: meanings.map((meaning, i) => ({
-      id: `o${i}`,
-      article_id: 'a1',
-      created_at: '2026-02-06T00:00:00Z',
-      form: 'schneidet',
-      meaning,
-      related_words: null,
-      sentence: 'Er schneidet gut ab.',
-      span_id: null,
-    })),
+    words: meanings.map((meaning, i) => {
+      // A meaning is a sense, or a subsense under its sense
+      const parent = senses.find((s) => s.subsenses.some((sub) => sub.definition === meaning))
+      return {
+        id: `w${i}`,
+        article_id: `a${i}`,
+        created_at: '2026-02-06T00:00:00Z',
+        sentence: 'Er schneidet gut ab.',
+        sense: parent ? parent.definition : meaning,
+        subsense: parent ? meaning : null,
+      }
+    }),
     origin: {
       source: 'api',
       url: 'https://en.wiktionary.org/wiki/abschneiden',
       license: 'CC BY-SA 4.0',
       license_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
-      pending: false,
     },
   }
 }
@@ -85,10 +86,66 @@ describe('VocabularyCard senses', () => {
   })
 
   it('shows every sense when none is met', () => {
-    // An LLM card whose first occurrence was removed: the meanings left are not in its entry
+    // A meaning that is not in the card's entry: the dictionary reworded it since the word was saved
     render(<VocabularyCard card={card([sense('to report')], ['to tell about something'])} />)
 
     expect(screen.getByText('to report')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Other senses/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('VocabularyCard examples', () => {
+  it('shows a sentence saved twice with the same meaning once', () => {
+    render(<VocabularyCard card={card(SENSES, ['to cut off', 'to cut off', 'to shorten'])} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Examples +' }))
+
+    // The same sentence from two articles, and once more with another meaning
+    expect(screen.getAllByText('Er schneidet gut ab.')).toHaveLength(2)
+    expect(screen.getByText('×3')).toBeInTheDocument()
+  })
+})
+
+describe('VocabularyCard of one saved word', () => {
+  const word: SavedWord = {
+    id: 'w1',
+    language: 'German',
+    article_id: 'a1',
+    span_id: 'vocab-3',
+    form: 'Zuges',
+    sentence: 'Die Ankunft des Zuges.',
+    lemma: 'Zug',
+    entry: {
+      forms: [],
+      genders: [{ name: 'masculine', article: 'der' }],
+      phonetics: null,
+      pos: 'noun',
+      senses: [
+        {
+          definition: 'procession',
+          examples: [],
+          subsenses: [{ definition: 'train', examples: ['Der Zug fährt ab.'] }],
+        },
+      ],
+    },
+    sense: 'procession',
+    subsense: 'train',
+    related_words: null,
+    level: 'A1',
+    origin: { source: 'llm', url: null, license: null, license_url: null },
+    created_at: '2026-02-06T00:00:00Z',
+  }
+
+  it('shows the meaning in its sentence, the form, and the examples of that meaning', () => {
+    render(<VocabularyCard word={word} />)
+
+    expect(screen.getByText('train')).toBeInTheDocument()
+    expect(screen.queryByText('procession')).not.toBeInTheDocument()
+    expect(screen.getByText('(Zuges)')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Examples +' }))
+
+    expect(screen.getByText('Die Ankunft des Zuges.')).toBeInTheDocument()
+    expect(screen.getByText('Der Zug fährt ab.')).toBeInTheDocument()
   })
 })

@@ -31,8 +31,8 @@ graph TB
         FE --> API__api_dictionary_vocabularies
         API__api_dictionary_vocabularies_id["DELETE /api/dictionary/vocabularies/[id]"]
         FE --> API__api_dictionary_vocabularies_id
-        API__api_dictionary_occurrences_id["DELETE /api/dictionary/occurrences/[id]"]
-        FE --> API__api_dictionary_occurrences_id
+        API__api_dictionary_vocabulary_id["DELETE /api/dictionary/vocabulary/[id]"]
+        FE --> API__api_dictionary_vocabulary_id
         API__api_dictionary_stats["GET /api/dictionary/stats"]
         FE --> API__api_dictionary_stats
         API__api_usage_me["GET /api/usage/me"]
@@ -73,7 +73,7 @@ graph TB
             FastAPI__dictionary_vocab_post["POST /dictionary/vocabulary"]
             FastAPI__dictionary_vocab_get["GET /dictionary/vocabularies"]
             FastAPI__dictionary_vocab_delete["DELETE /dictionary/vocabularies/{card_id}"]
-            FastAPI__dictionary_occurrence_delete["DELETE /dictionary/occurrences/{occurrence_id}"]
+            FastAPI__dictionary_word_delete["DELETE /dictionary/vocabulary/{word_id}"]
         end
         subgraph ArticleVocab["Articles - Vocabularies"]
             FastAPI__articles_vocabularies["GET /articles/{article_id}/vocabularies"]
@@ -287,10 +287,10 @@ generateResponse.status === 409  ← Response handling!
 
 #### Vocabulary
 
-- **POST** `/dictionary/vocabulary` - Save a looked-up word where it occurred
-- **GET** `/dictionary/vocabularies` - Get vocabulary cards (one per dictionary entry, with occurrences)
-- **DELETE** `/dictionary/vocabularies/{card_id}` - Delete a card with all its occurrences
-- **DELETE** `/dictionary/occurrences/{occurrence_id}` - Delete one occurrence
+- **POST** `/dictionary/vocabulary` - Save a looked-up word at the place it occurred
+- **DELETE** `/dictionary/vocabulary/{word_id}` - Delete one saved word
+- **GET** `/dictionary/vocabularies` - Get vocabulary cards (one per dictionary entry, with its saved words)
+- **DELETE** `/dictionary/vocabularies/{card_id}` - Delete a card: every saved word in it
 
 Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix but are implemented in separate routers (`adapter/inbound/api/routes/dictionary.py` and `adapter/inbound/api/routes/vocabulary.py`) with different tags (`dictionary` and `vocabulary`).
 
@@ -317,10 +317,10 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 |------|------|-----------|
 | 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`); the password is too weak | `POST /articles`, `POST /auth/register` |
 | 401 | `Missing or invalid authentication token`: no token, or it is invalid, expired or for a user that no longer exists. `POST /auth/login` sends `Invalid email or password` | Every endpoint that needs a login, `POST /auth/login` |
-| 403, 404 | The article, vocabulary card or occurrence belongs to another user, or was not found | Endpoints that take an id |
+| 403, 404 | The article, vocabulary card or saved word belongs to another user, or was not found | Endpoints that take an id |
 | 409 | The email is taken; the same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /auth/register`, `POST /articles/generate` |
 | 422 | The request does not fit its model (FastAPI's `detail` list) | Every endpoint with a body or query |
-| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary`, `DELETE /dictionary/vocabularies/{card_id}`, `DELETE /dictionary/occurrences/{occurrence_id}` |
+| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary`, `DELETE /dictionary/vocabularies/{card_id}`, `DELETE /dictionary/vocabulary/{word_id}` |
 | 502, 504 | The LLM failed (for example a wrong key), or did not answer in time | `POST /dictionary/search` |
 | 503 | The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later | Endpoints that use MongoDB, Redis or the LLM |
 
@@ -503,11 +503,11 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### GET /articles/{article_id}/vocabularies
 
-**Description**: Get the vocabulary cards of the words saved from a specific article. Each card comes with all its occurrences; keep the ones whose `article_id` is this article.
+**Description**: Get the words saved from a specific article, newest first. Each comes with its own entry, as the dictionary had it when the word was saved.
 
 **Auth**: Required (JWT) - Users can only access their own articles' vocabularies
 
-**Response** (200): a list of cards, as in [GET /dictionary/vocabularies](#get-dictionaryvocabularies).
+**Response** (200): a list of saved words, as in the response of [POST /dictionary/vocabulary](#post-dictionaryvocabulary).
 
 ---
 
@@ -695,7 +695,6 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
     ],
     "origin": {
       "source": "api|llm",
-      "pending": false,
       "url": "https://en.wiktionary.org/wiki/...",
       "license": "CC BY-SA 4.0",
       "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
@@ -724,7 +723,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### POST /dictionary/vocabulary
 
-**Description**: Save a looked-up word where it occurred. The word goes on the user's card for the looked-up entry, made on first save; the occurrence goes first on the card. Saving the same meaning from the same article again replaces that occurrence and keeps its id. A word the LLM wrote (not in the dictionary) has one card per part of speech and one occurrence per article on it, since the LLM writes the meaning in other words each time.
+**Description**: Save a looked-up word at the place it occurred. A place (the user, the article, the `span_id`) holds one saved word: saving there again replaces it and keeps its id. The same sense saved at another place of the article is another saved word.
 
 **Auth**: Required (JWT)
 
@@ -735,17 +734,21 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
   "article_id": "uuid",
   "form": "string",
   "sentence": "string",
-  "span_id": "string"
+  "span_id": "vocab-37"
 }
 ```
 
-`form` is the word as it was clicked in the sentence. The lookup's `index` must point inside its `word` (422 otherwise).
+`form` is the word as it was clicked in the sentence, and `span_id` the id of its span: its place in the article (required, 422 without it). The lookup's `index` must point inside its `word` (422 otherwise).
 
-**Response** (200): the card.
+**Response** (200): the saved word.
 ```json
 {
   "id": "uuid",
   "language": "German",
+  "article_id": "uuid",
+  "span_id": "vocab-37",
+  "form": "string",
+  "sentence": "string",
   "lemma": "string",
   "entry": {
     "pos": "noun|verb|adjective|etc",
@@ -760,26 +763,34 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
       }
     ]
   },
+  "sense": "string",
+  "subsense": "string|null",
+  "related_words": ["string"],
   "level": "A1|A2|B1|B2|C1|C2",
   "origin": {
     "source": "api|llm",
-    "pending": false,
     "url": "https://en.wiktionary.org/wiki/...",
     "license": "CC BY-SA 4.0",
     "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
   },
-  "occurrences": [
-    {
-      "id": "uuid",
-      "article_id": "uuid",
-      "form": "string",
-      "sentence": "string",
-      "meaning": "string",
-      "related_words": ["string"],
-      "span_id": "string",
-      "created_at": "2025-01-28T12:34:56+00:00"
-    }
-  ]
+  "created_at": "2025-01-28T12:34:56+00:00"
+}
+```
+
+`entry` is the one entry of the lookup picked for the sentence. `sense` is the definition of the sense picked, and `subsense` that of its subsense when one was picked. `span_id` is null only on words saved before spans had ids.
+
+---
+
+#### DELETE /dictionary/vocabulary/{word_id}
+
+**Description**: Delete one saved word.
+
+**Auth**: Required (JWT) - Users can only delete their own vocabulary
+
+**Response** (200):
+```json
+{
+  "message": "Vocabulary deleted successfully"
 }
 ```
 
@@ -787,7 +798,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### GET /dictionary/vocabularies
 
-**Description**: Get the vocabulary cards: one per dictionary entry the user saved, most occurrences first, then by lemma.
+**Description**: Get the vocabulary cards: one per dictionary entry the user saved a word of, most saved first, then by lemma. Cards are not stored: they are made of the saved words when read.
 
 **Auth**: Required (JWT) - Returns only vocabularies owned by authenticated user
 
@@ -819,20 +830,17 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
     "level": "A1|A2|B1|B2|C1|C2",
     "origin": {
       "source": "api|llm",
-      "pending": false,
       "url": "https://en.wiktionary.org/wiki/...",
       "license": "CC BY-SA 4.0",
       "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"
     },
-    "occurrences": [
+    "words": [
       {
         "id": "uuid",
         "article_id": "uuid",
-        "form": "string",
         "sentence": "string",
-        "meaning": "string",
-        "related_words": ["string"],
-        "span_id": "string",
+        "sense": "string",
+        "subsense": "string|null",
         "created_at": "2025-01-28T12:34:56+00:00"
       }
     ]
@@ -840,28 +848,13 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 ]
 ```
 
-**Note**: `entry` is the whole dictionary entry; the meanings met in articles are the occurrences' `meaning`. `occurrences` are newest first, and their number is how often the word was saved. `level` is from the first save.
+**Note**: `words` are the card's saved words, newest first, without what the card already has of them; their number is how often the word was saved. `entry` and `origin` are those of the newest saved word, `level` that of the oldest. The meanings met in articles are the words' `subsense`, or `sense` when it is null. `id` is the id of the oldest saved word: it is what `DELETE /dictionary/vocabularies/{card_id}` takes.
 
 ---
 
 #### DELETE /dictionary/vocabularies/{card_id}
 
-**Description**: Delete a vocabulary card with all its occurrences.
-
-**Auth**: Required (JWT) - Users can only delete their own vocabulary
-
-**Response** (200):
-```json
-{
-  "message": "Vocabulary deleted successfully"
-}
-```
-
----
-
-#### DELETE /dictionary/occurrences/{occurrence_id}
-
-**Description**: Delete one occurrence of a saved word. A card left with no occurrence is deleted.
+**Description**: Delete a vocabulary card: every saved word in it. `card_id` is the id of one of the card's saved words (the card's `id`).
 
 **Auth**: Required (JWT) - Users can only delete their own vocabulary
 
@@ -2059,8 +2052,8 @@ for agent_name, stats in result.get_agent_usage():
   - File: `client/apps/web/app/api/dictionary/vocabularies/route.ts`
 - **DELETE** `/api/dictionary/vocabularies/[id]`
   - File: `client/apps/web/app/api/dictionary/vocabularies/[id]/route.ts`
-- **DELETE** `/api/dictionary/occurrences/[id]`
-  - File: `client/apps/web/app/api/dictionary/occurrences/[id]/route.ts`
+- **DELETE** `/api/dictionary/vocabulary/[id]`
+  - File: `client/apps/web/app/api/dictionary/vocabulary/[id]/route.ts`
 - **GET** `/api/dictionary/stats`
   - File: `client/apps/web/app/api/dictionary/stats/route.ts`
 
@@ -2072,13 +2065,15 @@ for agent_name, stats in result.get_agent_usage():
 
 **File**: `server/adapter/inbound/api/models/vocabulary.py`
 
-The search has no response model of its own: `POST /dictionary/search` returns the domain `WordLookup` (`domain/model/vocabulary.py`), and `VocabularyRequest` takes it back as `lookup`. The web gets the word's types from it (`client/libs/types/article.ts`: `WordLookup`, `Entry`, `Sense`, `Origin`, `VocabularyCard`, `Occurrence`).
+The search has no response model of its own: `POST /dictionary/search` returns the domain `WordLookup` (`domain/model/vocabulary.py`), and `VocabularyRequest` takes it back as `lookup`. The web gets the word's types from it (`client/libs/types/article.ts`: `WordLookup`, `Entry`, `Sense`, `Origin`, `SavedWord`, `VocabularyCard`).
 
-**`VocabularyRequest`**: `lookup` (`WordLookup`), `article_id`, `form` (the word as clicked), `sentence`, `span_id`. `WordLookup` checks that its `index` points inside its `word`, since it comes back from the web.
+**`VocabularyRequest`**: `lookup` (`WordLookup`), `article_id`, `form` (the word as clicked), `sentence`, `span_id` (required, not empty). `WordLookup` checks that its `index` points inside its `word`, since it comes back from the web.
 
-**`VocabularyCardResponse`**: the domain `VocabularyCard` without `user_id`: `id`, `language`, `lemma`, `entry`, `level`, `origin`, `occurrences`. `from_card(card)` builds it.
+**`SavedWordResponse`**: the domain `SavedWord` without `user_id`. `from_word(word)` builds it.
 
-Domain models (`ValueObject`, `Entity`) set `json_schema_serialization_defaults_required`, so a field with a default (for example `Occurrence.id`, `Origin.pending`) is required in the response schema and in the web types.
+**`VocabularyCardResponse`**: a `VocabularyCard` as it is read: `id`, `language`, `lemma`, `entry`, `level`, `origin`, and `words` (`CardWordResponse`: `id`, `article_id`, `sentence`, `sense`, `subsense`, `created_at`). `from_card(card)` builds it.
+
+Domain models (`ValueObject`, `Entity`) set `json_schema_serialization_defaults_required`, so a field with a default (for example `Origin.url`, `Entry.pos`) is required in the response schema and in the web types.
 
 ---
 
@@ -2509,13 +2504,13 @@ Custom hook for deleting saved words.
 **Returns**:
 ```typescript
 {
-  deleteVocabulary: (cardId: string) => Promise<void>        // a whole card, with every occurrence
-  deleteOccurrence: (occurrenceId: string) => Promise<void>  // one occurrence; the server deletes a card left with none
+  deleteVocabulary: (cardId: string) => Promise<void>  // a whole card, with every saved word in it
+  deleteWord: (wordId: string) => Promise<void>        // one saved word
 }
 ```
 
 **Features**:
-- Makes DELETE requests to `/api/dictionary/vocabularies/[id]` and `/api/dictionary/occurrences/[id]`
+- Makes DELETE requests to `/api/dictionary/vocabularies/[id]` and `/api/dictionary/vocabulary/[id]`
 - Handles error responses with detailed messages
 - Throws errors for the caller to handle (e.g., update UI state)
 

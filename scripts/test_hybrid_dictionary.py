@@ -18,11 +18,7 @@ load_dotenv()
 
 from adapter.outbound.free_dictionary.client import FreeDictionaryAdapter
 from adapter.outbound.litellm import LiteLLMAdapter
-from adapter.outbound.mongodb.connection import (
-    OCCURRENCES_COLLECTION_NAME,
-    VOCABULARY_CARDS_COLLECTION_NAME,
-    get_mongodb_client,
-)
+from adapter.outbound.mongodb.connection import SAVED_WORDS_COLLECTION_NAME, get_mongodb_client
 
 _llm = LiteLLMAdapter()
 _dict_adapter = FreeDictionaryAdapter()
@@ -41,21 +37,12 @@ def get_random_vocabularies(count: int = 10) -> list[dict]:
 
     db = client["opad"]
 
-    # Occurrences with a sentence, each with its card's language
+    # Saved words with a sentence
     all_vocabs = list(
-        db[OCCURRENCES_COLLECTION_NAME].aggregate(
+        db[SAVED_WORDS_COLLECTION_NAME].aggregate(
             [
                 {"$match": {"sentence": {"$nin": [None, ""]}, "form": {"$nin": [None, ""]}}},
-                {
-                    "$lookup": {
-                        "from": VOCABULARY_CARDS_COLLECTION_NAME,
-                        "localField": "card_id",
-                        "foreignField": "_id",
-                        "as": "card",
-                    }
-                },
-                {"$unwind": "$card"},
-                {"$project": {"word": "$form", "sentence": 1, "language": "$card.language"}},
+                {"$project": {"word": "$form", "sentence": 1, "language": 1}},
             ]
         )
     )

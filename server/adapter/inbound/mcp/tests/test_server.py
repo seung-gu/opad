@@ -20,7 +20,7 @@ from services.vocabulary_service import VocabularyService
 def _save(service: VocabularyService, user_id: str, lemma: str, level: str, language: str = "German") -> None:
     entry = Entry(senses=(Sense(definition=lemma),))
     word = Word(language=language, lemma=lemma, entries=(entry,), origin=Origin(source="api"))
-    service.save(user_id, WordLookup(word=word, level=level), "a1", lemma, "", None)
+    service.save(user_id, WordLookup(word=word, level=level), "a1", lemma, "", f"span-{lemma}")
 
 
 @pytest.fixture

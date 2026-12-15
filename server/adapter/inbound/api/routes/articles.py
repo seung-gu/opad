@@ -28,7 +28,7 @@ from adapter.inbound.api.models.article import (
 )
 from adapter.inbound.api.models.error import DuplicateArticle
 from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.models.vocabulary import VocabularyCardResponse
+from adapter.inbound.api.models.vocabulary import SavedWordResponse
 from adapter.inbound.api.security import get_current_user_required
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import ArticleRejectedError, DomainError, DuplicateArticleError, EnqueueError
@@ -238,7 +238,7 @@ async def get_article_content(
 
 @router.get(
     "/{article_id}/vocabularies",
-    response_model=list[VocabularyCardResponse],
+    response_model=list[SavedWordResponse],
     responses={**auth_errors(), **unavailable_errors(), **article_errors()},
 )
 async def get_article_vocabularies(
@@ -247,18 +247,18 @@ async def get_article_vocabularies(
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
-    """Get the vocabulary cards of the words saved from a specific article, with all their occurrences."""
+    """Get the words saved from a specific article, newest first."""
     article = _get_article_or_404(repo, article_id)
     _check_ownership(article, current_user, article_id, "access")
 
-    cards = vocabulary.find_cards(current_user.id, article_id=article_id, limit=0)
+    words = vocabulary.find_words(current_user.id, article_id)
 
     logger.info(
         "Article vocabularies retrieved",
-        extra={"articleId": article_id, "count": len(cards), "userId": current_user.id},
+        extra={"articleId": article_id, "count": len(words), "userId": current_user.id},
     )
 
-    return [VocabularyCardResponse.from_card(card) for card in cards]
+    return [SavedWordResponse.from_word(word) for word in words]
 
 
 @router.delete("/{article_id}", responses={**auth_errors(), **unavailable_errors(), **article_errors()})

@@ -6,46 +6,6 @@ This file provides guidance to Claude Code when working with this repository.
 
 OPAD (One Paragraph A Day) is an AI-powered system that transforms news articles into personalized educational reading materials for language learners using CrewAI.
 
-## Agent Pipeline
-
-**For Advisory/Questioning Intent:**
-```
-code-suggester
-    ↓ Analyzes and suggests improvements
-    ↓ When ready to implement → code-modifier
-```
-
-**For Direct Code Modification Commands:**
-```
-code-modifier
-    ↓ Modifies code directly
-    ↓
-code-reviewer
-    ↓ Reviews for quality, security, performance
-    ↓
-unittest-agent
-    ↓ Creates test files (test_{filename}.py)
-    ↓
-qa-agent
-    ↓ Runs tests and validates quality
-    ↓
-    ├─→ version-release-agent (parallel)
-    │   └─ Updates version, creates git tag
-    │
-    ├─→ changelog-agent (parallel)
-    │   └─ Updates CHANGELOG.md with changes
-    │
-    └─→ docs-agent (parallel)
-        └─ Updates REFERENCE.md, ARCHITECTURE.md, SETUP.md
-```
-
-**Post-QA Agents** (Run in parallel after qa-agent passes):
-- **version-release-agent**: Semantic versioning, git tagging, version sync across services
-- **changelog-agent**: Automatic CHANGELOG.md updates with categorized changes
-- **docs-agent**: Updates API docs, architecture, setup guides, JSDoc comments. NEVER automatically stage, commit, or push files - only update documentation.
-
-See `.claude/agents/` for detailed agent instructions.
-
 ## 코드 리뷰
 
 diff만 보고 리뷰하지 않는다. 먼저 이 프로젝트의 구조를 여러 방향에서 파악하고, 그 위에서 이 프로젝트에 필요한 것만 짚는다.
@@ -68,6 +28,21 @@ diff만 보고 리뷰하지 않는다. 먼저 이 프로젝트의 구조를 여�
 
 **리뷰 결과를 받는 쪽**
 리뷰가 붙인 등급(important 등)을 그대로 믿지 않는다. 위 1~5로 다시 확인하고, 남은 것만 사용자에게 올린다.
+
+## 작업별 규칙
+
+해당 작업을 시작하기 전에 그 스킬을 먼저 읽는다.
+- 이슈(티켓, 에픽)를 만들거나 고칠 때: `ticket` (`.claude/skills/ticket/SKILL.md`)
+- 브랜치, 커밋, push, rebase, PR: `git` (`.claude/skills/git/SKILL.md`)
+- 코드 리뷰를 돌리거나 결과를 정리할 때: `review` (`.claude/skills/review/SKILL.md`)
+- 테스트와 검사를 돌릴 때: `test` (`.claude/skills/test/SKILL.md`)
+- 코드 변경에 맞춰 문서를 고칠 때: `docs` (`.claude/skills/docs/SKILL.md`)
+
+## 코드 규칙
+
+- 코드 안의 글(docstring, 주석, CLI 메시지)은 영어로 쓴다
+- 주석과 docstring에 이슈 번호를 쓰지 않고 이유를 적는다
+- 에이전트의 입출력은 도메인 모델을 그대로 쓴다. 문자열을 손으로 조립한 메시지를 두지 않는다
 
 ## Commands
 
@@ -133,5 +108,5 @@ Always use `uv run` for Python commands, never `python3` or `python`.
 6. Web: Poll `/jobs/{job_id}` for status
 
 **Data Storage:**
-- MongoDB: `articles`, `vocabulary_cards`, `vocabulary_occurrences`, `users` collections
+- MongoDB: `articles`, `saved_words`, `users` collections
 - Redis: Job queue (`opad:jobs`), job status (`opad:job:{id}`)
