@@ -1,6 +1,7 @@
 [project]
 name = "opad"
-version = "0.19.0"
+# Not the release version: releases are git tags and GitHub Releases, so files stay unchanged on release
+version = "0.0.0"
 description = "opad using crewAI"
 authors = [{ name = "Your Name", email = "you@example.com" }]
 requires-python = ">=3.10,<3.14"
@@ -10,7 +11,8 @@ dependencies = [
     "pydantic>=2.0.0",
     "pymongo>=4.6.0",
     "httpx>=0.25.0",
-    "litellm>=1.50.0",
+    # Pinned for memory: 1.113 takes ~80MB more at import. 1.75.3 runs and prices every model we use.
+    "litellm==1.75.3",
     "tenacity>=9.0.0",
     "json-repair",
     "fastmcp>=3.4.11,<4",
@@ -25,6 +27,8 @@ api = [
     "python-multipart>=0.0.6",
     "email-validator>=2.0.0",
     "stanza>=1.9.0",
+    # Stanza's own dependency, listed so tool.uv.sources can point it at the CPU-only index
+    "torch",
 ]
 worker = [
     # No crewai[anthropic]: it pins anthropic~=0.73.0 (<0.74), which leaves no working pydantic-ai. Remove with crewai (#186).
@@ -46,6 +50,16 @@ packages = ["server/adapter", "server/bootstrap", "server/domain", "server/port"
 
 [tool.crewai]
 type = "crew"
+
+# On Linux (the images, CI), torch comes from the CPU-only index: the default wheel ships CUDA
+# libraries the server never uses (~700MB more in the image). macOS gets the PyPI wheel, CPU-only already.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [

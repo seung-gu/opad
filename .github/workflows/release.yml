@@ -1,0 +1,58 @@
+name: Release
+
+# When a release PR (dev -> main) is merged, create the GitHub Release and its tag on the merge commit.
+# The version comes from the PR title ("Release vX.Y.Z: dev to main") and the notes from the
+# "## 변경 사항" section of the PR body; GitHub appends the PRs merged since the last tag.
+# The release skill (.claude/skills/release) writes both. No file in the repository changes on release.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET: ${{ github.event.pull_request.merge_commit_sha }}
+          # Title and body are free text, so they reach the script as variables, never inlined into it
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          version=$(printf '%s' "$TITLE" | sed -nE 's/^Release (v[0-9]+\.[0-9]+\.[0-9]+): dev to main$/\1/p')
+          if [ -z "$version" ]; then
+            echo "::error::The title is not 'Release vX.Y.Z: dev to main': $TITLE"
+            exit 1
+          fi
+
+          last=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/v" \
+            --jq '.[].ref | sub("refs/tags/"; "") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1)
+          if [ -n "$last" ]; then
+            highest=$(printf '%s\n%s\n' "$last" "$version" | sort -V | tail -1)
+            if [ "$version" = "$last" ] || [ "$highest" != "$version" ]; then
+              echo "::error::$version is not above the last release, $last"
+              exit 1
+            fi
+          fi
+
+          # The lines under "## 변경 사항" up to the next "## " heading. Bodies edited on the web end lines in CRLF.
+          notes=$(printf '%s\n' "$BODY" | tr -d '\r' | awk '/^## /{p = ($0 ~ /^## 변경 사항 *$/); next} p')
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            echo "::error::The PR body has no '## 변경 사항' section for the release notes"
+            exit 1
+          fi
+
+          args=(--repo "$REPO" --target "$TARGET" --title "$version" --notes "$notes" --generate-notes)
+          if [ -n "$last" ]; then
+            args+=(--notes-start-tag "$last")
+          fi
+          gh release create "$version" "${args[@]}"
