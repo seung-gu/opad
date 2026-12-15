@@ -6,23 +6,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libjemalloc2 \
     && rm -rf /var/lib/apt/lists/*
 
+# uv installs from uv.lock, so the image gets the versions CI tested
+COPY --from=ghcr.io/astral-sh/uv:0.11.33 /uv /bin/uv
+
 # Set working directory
 WORKDIR /app
 
 # Copy project files
 COPY . /app
 
-# Install PyTorch CPU-only wheel first (see #157):
-# Default Linux x86_64 torch wheel ships ~955MB of libs including CUDA stubs
-# we never use; cpu-only wheel is ~250MB → ~700MB image savings, ~300MB RSS savings
-RUN pip install --no-cache-dir --break-system-packages \
-    torch --index-url https://download.pytorch.org/whl/cpu
+# Install Python dependencies into /app/.venv, exactly as locked (same flags as CI's Backend image job).
+# On Linux the lock takes torch from the CPU-only index: the default wheel ships ~700MB of CUDA
+# libraries the server never uses, and ~300MB more memory once loaded
+RUN uv sync --locked --no-build --no-dev --no-install-project --no-cache --extra api
 
-# Install rest of dependencies — --upgrade-strategy=only-if-needed prevents
-# pip from re-pulling the default (GPU) torch wheel from PyPI when resolving
-# Stanza's `torch>=1.13.0` (already satisfied by the CPU wheel above)
-RUN pip install --no-cache-dir --break-system-packages \
-    --upgrade-strategy=only-if-needed -e ".[api]"
+# Run from the environment uv made; the project itself is on the path, not installed
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Use jemalloc to prevent glibc malloc arena fragmentation (see #157)
 # PyTorch CPU tensors (via Stanza) leak ~800MB on idle unload with default glibc
