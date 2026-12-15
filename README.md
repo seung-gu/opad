@@ -245,7 +245,7 @@ History is semi-linear: every PR starts from the tip of its target and closes wi
 - **[DEVLOG.md](./docs/DEVLOG.md)**: Development log and milestones
 - **[REFERENCE.md](./docs/REFERENCE.md)**: API flow diagrams and reference documentation
 - **[CLAUDE.md](./CLAUDE.md)**: AI agent pipeline and development guidelines
-- **[CHANGELOG.md](./docs/CHANGELOG.md)**: Version history and release notes
+- **[CHANGELOG.md](./docs/CHANGELOG.md)**: Release history up to v0.20.0. Later releases: [GitHub Releases](https://github.com/seung-gu/opad/releases)
 
 ## License
 
