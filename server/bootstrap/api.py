@@ -17,14 +17,12 @@ from adapter.outbound.free_dictionary.client import FreeDictionaryAdapter
 from adapter.outbound.litellm import LiteLLMAdapter
 from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
-from adapter.outbound.mongodb.user_repository import MongoUserRepository
 from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from adapter.outbound.redis_job_queue import RedisJobQueueAdapter
 from adapter.outbound.stanza import StanzaAdapter
 from port.outbound.job_queue import JobQueuePort
 from port.outbound.nlp import NLPPort
 from services.article_submission_service import ArticleSubmissionService
-from services.auth_service import AuthService
 from services.dictionary_service import DictionaryService
 from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
@@ -40,10 +38,6 @@ def get_nlp() -> NLPPort:
 def shared_job_queue() -> JobQueuePort:
     """Redis queue adapter, one per process. It keeps its Redis client and reconnects on its own."""
     return RedisJobQueueAdapter()
-
-
-def build_auth_service(db: Database) -> AuthService:
-    return AuthService(MongoUserRepository(db))
 
 
 def build_dictionary_service(db: Database) -> DictionaryService:

@@ -14,9 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from adapter.inbound.api.dependencies import get_vocabulary_service
 from adapter.inbound.api.error import auth_errors, server_errors, unavailable_errors, vocabulary_errors
-from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.models.vocabulary import SavedWordResponse, VocabularyCardResponse, VocabularyRequest
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from domain.model.errors import DomainError, NotFoundError, PermissionDeniedError
 from port.inbound.vocabulary import VocabularyServicePort
 
@@ -32,13 +31,13 @@ router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
 )
 async def add_vocabulary(
     request: VocabularyRequest,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
     """Save a looked-up word at the place it occurred. Saving at the same place again replaces the word there."""
     try:
         word = vocabulary.save(
-            user_id=current_user.id,
+            user_id=user_id,
             lookup=request.lookup,
             article_id=request.article_id,
             form=request.form,
@@ -54,7 +53,7 @@ async def add_vocabulary(
             "word_id": word.id,
             "article_id": request.article_id,
             "lemma": word.lemma,
-            "user_id": current_user.id,
+            "user_id": user_id,
         },
     )
 
@@ -67,12 +66,12 @@ async def add_vocabulary(
 )
 async def delete_vocabulary_word(
     word_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
     """Delete one saved word."""
     try:
-        vocabulary.delete_word(current_user.id, word_id)
+        vocabulary.delete_word(user_id, word_id)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Vocabulary not found")
     except PermissionDeniedError:
@@ -80,7 +79,7 @@ async def delete_vocabulary_word(
     except DomainError:
         raise HTTPException(status_code=500, detail="Failed to delete vocabulary")
 
-    logger.info("Saved word deleted", extra={"word_id": word_id, "user_id": current_user.id})
+    logger.info("Saved word deleted", extra={"word_id": word_id, "user_id": user_id})
 
     return {"message": "Vocabulary deleted successfully"}
 
@@ -91,7 +90,7 @@ async def delete_vocabulary_word(
     responses={**auth_errors(), **unavailable_errors()},
 )
 async def get_vocabularies_list(
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
     language: str | None = None,
     skip: int = 0,
@@ -100,11 +99,11 @@ async def get_vocabularies_list(
     """Get the vocabulary cards: one per entry of a word, most saved first."""
     limit = min(limit, 1000)
 
-    cards = vocabulary.find_cards(current_user.id, language=language, skip=skip, limit=limit)
+    cards = vocabulary.find_cards(user_id, language=language, skip=skip, limit=limit)
 
     logger.info(
         "Vocabulary cards retrieved",
-        extra={"card_count": len(cards), "language": language, "user_id": current_user.id},
+        extra={"card_count": len(cards), "language": language, "user_id": user_id},
     )
 
     return [VocabularyCardResponse.from_card(card) for card in cards]
@@ -116,12 +115,12 @@ async def get_vocabularies_list(
 )
 async def delete_vocabulary_card(
     card_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
     """Delete a vocabulary card: every saved word in it."""
     try:
-        vocabulary.delete_card(current_user.id, card_id)
+        vocabulary.delete_card(user_id, card_id)
     except NotFoundError:
         raise HTTPException(status_code=404, detail="Vocabulary not found")
     except PermissionDeniedError:
@@ -129,6 +128,6 @@ async def delete_vocabulary_card(
     except DomainError:
         raise HTTPException(status_code=500, detail="Failed to delete vocabulary")
 
-    logger.info("Vocabulary card deleted", extra={"card_id": card_id, "user_id": current_user.id})
+    logger.info("Vocabulary card deleted", extra={"card_id": card_id, "user_id": user_id})
 
     return {"message": "Vocabulary deleted successfully"}

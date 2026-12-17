@@ -72,9 +72,8 @@ For detailed architecture documentation, see [ARCHITECTURE.md](./docs/ARCHITECTU
    export OPENAI_API_KEY=your-key
    export SERPER_API_KEY=your-key
 
-   # JWT Authentication (Required)
-   # Generate a secure key: openssl rand -hex 32
-   export JWT_SECRET_KEY=your-secure-random-secret-key-here
+   # WorkOS sign-in (Required): the Client ID from the WorkOS dashboard → API Keys
+   export WORKOS_CLIENT_ID=client_...
 
    # CORS (Optional, default: "*")
    export CORS_ORIGINS=http://localhost:8000
@@ -113,11 +112,14 @@ For detailed local setup instructions, see [SETUP.md](./docs/SETUP.md).
    **Web service:**
    ```
    API_BASE_URL=https://${{ api.RAILWAY_PUBLIC_DOMAIN }}
+   WORKOS_CLIENT_ID=<WorkOS dashboard → API Keys>
+   WORKOS_COOKIE_PASSWORD=<at least 32 random characters>
+   NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://${{ web.RAILWAY_PUBLIC_DOMAIN }}/callback
    ```
 
    **API service:**
    ```
-   JWT_SECRET_KEY=<generate-with-openssl-rand-hex-32>
+   WORKOS_CLIENT_ID=<WorkOS dashboard → API Keys>
    CORS_ORIGINS=https://${{ web.RAILWAY_PUBLIC_DOMAIN }}
    OPENAI_API_KEY=your-key
    SERPER_API_KEY=your-key

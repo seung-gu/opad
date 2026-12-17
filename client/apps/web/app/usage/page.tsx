@@ -4,8 +4,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { TokenUsageSummary } from '@opad/libs'
-import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
-import { useAuth } from '@/contexts/AuthContext'
+import { parseErrorResponse } from '@opad/libs'
+import { useAuth } from '@workos-inc/authkit-nextjs/components'
 import ErrorAlert from '@/components/ErrorAlert'
 import EmptyState from '@/components/EmptyState'
 import SiteHeader from '@/components/SiteHeader'
@@ -23,7 +23,7 @@ import UsageSummary from '@/components/UsageSummary'
  */
 export default function UsagePage() {
   const router = useRouter()
-  const { isAuthenticated } = useAuth()
+  const isAuthenticated = Boolean(useAuth().user)
   const [summary, setSummary] = useState<TokenUsageSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -36,11 +36,11 @@ export default function UsagePage() {
         setLoading(true)
         setError(null)
 
-        const response = await fetchWithAuth(`/api/usage/me?days=${days}`, { signal })
+        const response = await fetch(`/api/usage/me?days=${days}`, { signal })
 
         if (!response.ok) {
           if (response.status === 401) {
-            router.push('/login')
+            globalThis.location.assign('/login')
             return
           }
           const errorMsg = await parseErrorResponse(response, 'Failed to load usage data')
@@ -61,7 +61,7 @@ export default function UsagePage() {
         setLoading(false)
       }
     },
-    [router, days],
+    [days],
   )
 
   const createFetchWithAbort = useCallback(() => {
@@ -80,7 +80,7 @@ export default function UsagePage() {
   useEffect(() => {
     // Redirect to login if not authenticated
     if (!isAuthenticated) {
-      router.push('/login')
+      globalThis.location.assign('/login')
       return
     }
 
@@ -91,7 +91,7 @@ export default function UsagePage() {
         abortControllerRef.current.abort()
       }
     }
-  }, [isAuthenticated, router, createFetchWithAbort])
+  }, [isAuthenticated, createFetchWithAbort])
 
   const handleDaysChange = (newDays: number) => {
     setDays(newDays)

@@ -14,7 +14,6 @@ import {
   extractAgentName,
   formatOperationName,
 } from '@opad/libs'
-import { fetchWithAuth } from '@/lib/api'
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
 import { formatDate } from '@opad/libs'
 import { useStatusPolling } from '@/hooks/useStatusPolling'
@@ -175,7 +174,7 @@ export default function ArticleDetailPage() {
   // Reload article data (used by status polling on completion)
   const reloadArticleData = useCallback(async () => {
     try {
-      const metadataResponse = await fetchWithAuth(`/api/articles/${articleId}`)
+      const metadataResponse = await fetch(`/api/articles/${articleId}`)
       if (metadataResponse.ok) {
         const articleData: Article = await metadataResponse.json()
         setArticle(articleData)
@@ -186,7 +185,7 @@ export default function ArticleDetailPage() {
         }
       }
 
-      const contentResponse = await fetchWithAuth(`/api/articles/${articleId}/content`)
+      const contentResponse = await fetch(`/api/articles/${articleId}/content`)
       if (contentResponse.ok) {
         const contentText = await contentResponse.text()
         setContent(contentText)
@@ -218,7 +217,7 @@ export default function ArticleDetailPage() {
         setError(null)
 
         // Fetch article metadata via Next.js API route
-        const metadataResponse = await fetchWithAuth(`/api/articles/${articleId}`)
+        const metadataResponse = await fetch(`/api/articles/${articleId}`)
         if (metadataResponse.ok) {
           const articleData: Article = await metadataResponse.json()
           setArticle(articleData)
@@ -231,7 +230,7 @@ export default function ArticleDetailPage() {
         }
 
         // Fetch article content
-        const contentResponse = await fetchWithAuth(`/api/articles/${articleId}/content`)
+        const contentResponse = await fetch(`/api/articles/${articleId}/content`)
 
         if (!contentResponse.ok) {
           if (contentResponse.status === 404) {
@@ -246,7 +245,7 @@ export default function ArticleDetailPage() {
 
         // Load vocabularies for this article
         try {
-          const vocabResponse = await fetchWithAuth(`/api/articles/${articleId}/vocabularies`)
+          const vocabResponse = await fetch(`/api/articles/${articleId}/vocabularies`)
           if (vocabResponse.ok) {
             const vocabData = await vocabResponse.json()
             setWords(vocabData)
@@ -295,7 +294,7 @@ export default function ArticleDetailPage() {
         setTokenUsageLoading(true)
       }
       try {
-        const response = await fetchWithAuth(`/api/usage/articles/${articleId}`)
+        const response = await fetch(`/api/usage/articles/${articleId}`)
         if (response.ok) {
           const usageData = await response.json()
           setTokenUsage(usageData)

@@ -2,7 +2,6 @@
 
 import sys
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -13,8 +12,7 @@ from fastapi.testclient import TestClient
 
 from adapter.inbound.api.dependencies import get_dictionary_service
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.fake.dictionary import FakeDictionaryAdapter
 from adapter.outbound.fake.llm import FakeLLMAdapter
 from adapter.outbound.fake.nlp import FakeNLPAdapter
@@ -49,14 +47,7 @@ class TestSearchWordRoute(unittest.TestCase):
     def setUp(self):
         """Set up test client."""
         self.client = TestClient(app)
-        self.mock_user = UserResponse(
-            id="test-user-123",
-            email="test@example.com",
-            name="Test User",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-            provider="email",
-        )
+        self.user_id = "test-user-123"
         self.mock_token_repo = MagicMock()
         self.mock_token_repo.save.return_value = "usage-id-stub"
 
@@ -66,7 +57,7 @@ class TestSearchWordRoute(unittest.TestCase):
 
     def _setup_overrides(self):
         """Set up common dependency overrides for authenticated requests."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         app.dependency_overrides[get_dictionary_service] = lambda: DictionaryService(
             FakeDictionaryAdapter(), FakeLLMAdapter(), FakeNLPAdapter(), self.mock_token_repo
         )
@@ -121,7 +112,7 @@ class TestSearchWordRoute(unittest.TestCase):
         def mock_auth_fail():
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        app.dependency_overrides[get_current_user_required] = mock_auth_fail
+        app.dependency_overrides[get_current_user_id] = mock_auth_fail
 
         response = self.client.post(
             "/dictionary/search", json={"word": "test", "sentence": "This is a test.", "language": "English"}

@@ -71,9 +71,7 @@ export async function GET(request: NextRequest) {
     const params = parseQueryParams(request.nextUrl.searchParams)
     const queryString = buildQueryString(params)
     const url = `${apiBaseUrl}/articles${queryString ? '?' + queryString : ''}`
-    const authorization = request.headers.get('authorization')
-
-    const response = await fetchFromApi(url, { authorization })
+    const response = await fetchFromApi(url)
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))

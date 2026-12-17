@@ -8,14 +8,18 @@
 API_BASE_URL=http://api:8000  # Railway 내부 통신
 # 또는
 API_BASE_URL=https://your-api-service.railway.app  # 외부 URL
+
+# WorkOS 로그인 (필수)
+WORKOS_CLIENT_ID=client_...  # API와 같은 Client ID
+WORKOS_COOKIE_PASSWORD=...  # 32자 이상 임의 문자열. 세션 쿠키를 암호화함
+NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://<웹 주소>/callback  # WorkOS 대시보드의 Redirect URI에도 등록
 ```
 
 ### API 서비스 (FastAPI)
 ```bash
-# JWT 인증 (필수!)
-# 보안을 위해 강력한 랜덤 문자열 사용
-# 생성 방법: openssl rand -hex 32
-JWT_SECRET_KEY=your-secure-random-secret-key-here
+# WorkOS 로그인 (필수): 웹이 보내는 AuthKit 액세스 토큰을 검사할 때 씀
+# WorkOS 대시보드 → API Keys의 Client ID
+WORKOS_CLIENT_ID=client_...
 
 # CORS 설정 (선택사항, 기본값: "*")
 # 프로덕션에서는 반드시 명시적 도메인 설정 권장
@@ -95,7 +99,7 @@ export MONGO_URL=mongodb://localhost:27017/
 export MONGODB_DATABASE=opad
 export OPENAI_API_KEY=your-key
 export SERPER_API_KEY=your-key
-export JWT_SECRET_KEY=$(openssl rand -hex 32)  # Generate secure JWT secret
+export WORKOS_CLIENT_ID=client_...  # WorkOS dashboard → API Keys
 ```
 
 **MongoDB 환경변수:**
@@ -191,6 +195,9 @@ For each service: Settings → Build → Dockerfile Path:
 #### Web Service
 ```
 API_BASE_URL=https://${{ api.RAILWAY_PUBLIC_DOMAIN }}
+WORKOS_CLIENT_ID=client_...
+WORKOS_COOKIE_PASSWORD=<32자 이상 임의 문자열>
+NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://${{ web.RAILWAY_PUBLIC_DOMAIN }}/callback
 ```
 
 #### API Service

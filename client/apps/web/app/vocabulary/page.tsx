@@ -4,8 +4,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { VocabularyCard as Card } from '@opad/libs'
-import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
-import { useAuth } from '@/contexts/AuthContext'
+import { parseErrorResponse } from '@opad/libs'
+import { useAuth } from '@workos-inc/authkit-nextjs/components'
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
 import VocabularyCard from '@/components/VocabularyCard'
 import ErrorAlert from '@/components/ErrorAlert'
@@ -24,7 +24,7 @@ import { sortVocabularies, VOCABULARY_SORTS, type VocabularySort } from '@/lib/v
  */
 export default function VocabularyPage() {
   const router = useRouter()
-  const { isAuthenticated } = useAuth()
+  const isAuthenticated = Boolean(useAuth().user)
   const { deleteVocabulary } = useVocabularyDelete()
   const [vocabularies, setVocabularies] = useState<Card[]>([])
   // Frequency matches the order the API already returns, so the default is a no-op
@@ -37,11 +37,11 @@ export default function VocabularyPage() {
       setLoading(true)
       setError(null)
 
-      const response = await fetchWithAuth('/api/dictionary/vocabularies?limit=1000')
+      const response = await fetch('/api/dictionary/vocabularies?limit=1000')
 
       if (!response.ok) {
         if (response.status === 401) {
-          router.push('/login')
+          globalThis.location.assign('/login')
           return
         }
         const errorMsg = await parseErrorResponse(response, 'Failed to load vocabularies')
@@ -57,7 +57,7 @@ export default function VocabularyPage() {
     } finally {
       setLoading(false)
     }
-  }, [router])
+  }, [])
 
   const handleDeleteVocabulary = async (cardId: string) => {
     try {
@@ -73,14 +73,13 @@ export default function VocabularyPage() {
 
   useEffect(() => {
     // Redirect to login if not authenticated
-    // Note: AuthProvider already handles loading state before rendering children
     if (!isAuthenticated) {
-      router.push('/login')
+      globalThis.location.assign('/login')
       return
     }
 
     fetchVocabularies()
-  }, [isAuthenticated, router, fetchVocabularies])
+  }, [isAuthenticated, fetchVocabularies])
 
   // Group by language for display (data is already aggregated by backend),
   // then order each group by the chosen sort.
