@@ -274,7 +274,6 @@
   <div class="n driving" data-id="r_articles" style="left:220px; top:300px">articles.py</div>
   <div class="n driving" data-id="r_jobs"     style="left:225px; top:415px">jobs.py</div>
   <div class="n driving" data-id="r_usage"    style="left:226px; top:507px">usage.py</div>
-  <div class="n driving" data-id="r_auth"     style="left:225px; top:480px">auth.py</div>
   <div class="n driving" data-id="r_health"   style="left:223px; top:439px">health.py</div>
   <div class="n driving" data-id="processor"  style="left:333px; top:611px">processor.py</div>
 
@@ -283,14 +282,12 @@
   <div class="n subsvc"  data-id="s_lemma"  style="left:365px; top:287px">lemma_extraction</div>
   <div class="n subsvc"  data-id="s_sense"  style="left:364px; top:312px">sense_selection</div>
   <div class="n service" data-id="s_submit" style="left:371px; top:473px">article_submission_svc</div>
-  <div class="n service" data-id="s_auth"   style="left:351px; top:399px">auth_service</div>
   <div class="n service" data-id="s_token"  style="left:352px; top:438px">token_usage_service</div>
   <div class="n service" data-id="s_gen"    style="left:369px; top:497px">article_generation_svc</div>
 
   <!-- ════════════════ DOMAIN (inner hex) ════════════════ -->
   <div class="n domain" data-id="d_article" style="left:458px; top:351px">Article</div>
   <div class="n domain" data-id="d_vocab"   style="left:528px; top:350px">Vocabulary</div>
-  <div class="n domain" data-id="d_user"    style="left:457px; top:376px">User</div>
   <div class="n domain" data-id="d_token"   style="left:529px; top:375px">TokenUsage</div>
   <div class="n domain" data-id="d_cefr"    style="left:456px; top:401px">CEFRLevel</div>
   <div class="n domain" data-id="d_job"     style="left:529px; top:401px">JobContext</div>
@@ -304,7 +301,6 @@
   <div class="n port" data-id="p_vocab_repo" style="left:567px; top:316px">VocabularyRepository</div>
   <div class="n port" data-id="p_article"    style="left:580px; top:431px">ArticleRepository</div>
   <div class="n port" data-id="p_token"      style="left:567px; top:288px">TokenUsageRepository</div>
-  <div class="n port" data-id="p_user"       style="left:570px; top:491px">UserRepository</div>
   <div class="n port" data-id="p_artgen"     style="left:565px; top:458px">ArticleGeneratorPort</div>
   <div class="n port" data-id="p_queue"      style="left:516px; top:534px">JobQueuePort</div>
 
@@ -315,7 +311,6 @@
   <div class="n adapter" data-id="a_mongo_vocab"   style="left:728px; top:291px">MongoVocabRepo</div>
   <div class="n adapter" data-id="a_mongo_article" style="left:718px; top:318px">MongoArticleRepo</div>
   <div class="n adapter" data-id="a_mongo_token"   style="left:728px; top:264px">MongoTokenRepo</div>
-  <div class="n adapter" data-id="a_mongo_user"    style="left:732px; top:235px">MongoUserRepo</div>
   <div class="n adapter" data-id="a_crewai"        style="left:724px; top:470px">CrewAIGenerator</div>
   <div class="n adapter" data-id="a_redis"         style="left:655px; top:592px">RedisJobQueue</div>
 
@@ -343,7 +338,6 @@ const FLOWS = {
       ['client', 'r_articles', '/articles'],
       ['client', 'r_jobs',     '/jobs'],
       ['client', 'r_usage',    '/usage'],
-      ['client', 'r_auth',     '/auth'],
       ['client', 'r_health',   '/health'],
     ],
     domains: [],
@@ -421,18 +415,6 @@ const FLOWS = {
       ['a_mongo_token', 'x_mongo', ''],
     ],
     domains: ['d_token'],
-  },
-
-  // ── Route: Auth ──
-  r_auth: {
-    title: 'Authentication — register / login',
-    steps: [
-      ['r_auth',  's_auth',       'register()/login()'],
-      ['s_auth',  'p_user',       'create()/get_by_email()'],
-      ['p_user',  'a_mongo_user', ''],
-      ['a_mongo_user', 'x_mongo', ''],
-    ],
-    domains: ['d_user'],
   },
 
   // ── Route: Health ──
@@ -533,12 +515,10 @@ const NODE_DOMAINS = {
   p_nlp:        ['d_vocab', 'd_lang'],
   p_dict:       ['d_vocab', 'd_lang'],
   p_llm:        ['d_vocab', 'd_cefr', 'd_lang'],
-  p_user:       ['d_user'],
   // Adapters
   a_mongo_token:   ['d_token'],
   a_mongo_vocab:   ['d_vocab'],
   a_mongo_article: ['d_article'],
-  a_mongo_user:    ['d_user'],
   a_redis:         ['d_job'],
   a_freeapi:       ['d_vocab', 'd_lang'],
   a_litellm:       [],

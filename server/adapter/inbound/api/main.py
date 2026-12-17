@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 # Load environment variables from .env file
-# Must be called before importing modules that read env vars (like auth middleware)
+# Must be called before importing modules that read env vars (like the MongoDB connection)
 load_dotenv()
 
 # Add server to path
@@ -20,7 +20,7 @@ load_dotenv()
 _src_path = Path(__file__).parents[3]
 sys.path.insert(0, str(_src_path))
 
-from adapter.inbound.api.routes import articles, auth, dictionary, health, jobs, stats, usage, vocabulary
+from adapter.inbound.api.routes import articles, dictionary, health, jobs, stats, usage, vocabulary
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
 from bootstrap.api import get_nlp, shared_job_queue
@@ -75,7 +75,7 @@ app = FastAPI(
 )
 
 # CORS configuration for cross-origin requests from Next.js
-# When using JWT authentication with Authorization header:
+# The API reads the access token from the Authorization header:
 # - If CORS_ORIGINS="*": allow_credentials must be False (browsers don't support credentials with wildcard)
 # - If CORS_ORIGINS is a specific list: allow_credentials can be True
 # For production, set CORS_ORIGINS env var with comma-separated list of allowed origins
@@ -111,7 +111,6 @@ app.include_router(health.router)
 app.include_router(stats.router)
 app.include_router(dictionary.router)
 app.include_router(vocabulary.router)
-app.include_router(auth.router)
 app.include_router(usage.router)
 
 

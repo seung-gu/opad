@@ -13,7 +13,7 @@ export const fetchCache = 'force-no-store'
  * 2. Call FastAPI GET /articles/:id/content
  * 3. Return markdown content
  */
-export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
     const articleId = params.id
@@ -30,13 +30,8 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
       )
     }
 
-    // Get Authorization header from client request
-    const authorization = request.headers.get('authorization')
-
     // Call FastAPI to get article content from MongoDB
-    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}/content`, {
-      authorization,
-    })
+    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}/content`)
 
     if (!response.ok) {
       if (response.status === 404) {

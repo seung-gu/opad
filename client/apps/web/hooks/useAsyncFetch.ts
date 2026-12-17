@@ -1,6 +1,5 @@
 import { useState, useCallback } from 'react'
-import { useRouter } from 'next/navigation'
-import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
+import { parseErrorResponse } from '@opad/libs'
 
 /**
  * Generic hook for async data fetching with loading/error/data state management.
@@ -21,44 +20,40 @@ import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
  * ```
  */
 export function useAsyncFetch<T>() {
-  const router = useRouter()
   const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchData = useCallback(
-    async (url: string, options?: RequestInit) => {
-      try {
-        setLoading(true)
-        setError(null)
+  const fetchData = useCallback(async (url: string, options?: RequestInit) => {
+    try {
+      setLoading(true)
+      setError(null)
 
-        const response = await fetchWithAuth(url, options)
+      const response = await fetch(url, options)
 
-        // Handle 401 - redirect to login
-        if (response.status === 401) {
-          router.push('/login')
-          return
-        }
-
-        // Handle error responses
-        if (!response.ok) {
-          const errorMsg = await parseErrorResponse(response, 'Failed to fetch data')
-          throw new Error(errorMsg)
-        }
-
-        // Parse and set data
-        const result: T = await response.json()
-        setData(result)
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'An error occurred'
-        setError(message)
-        console.error('Fetch error:', err)
-      } finally {
-        setLoading(false)
+      // Handle 401 - redirect to login
+      if (response.status === 401) {
+        globalThis.location.assign('/login')
+        return
       }
-    },
-    [router],
-  )
+
+      // Handle error responses
+      if (!response.ok) {
+        const errorMsg = await parseErrorResponse(response, 'Failed to fetch data')
+        throw new Error(errorMsg)
+      }
+
+      // Parse and set data
+      const result: T = await response.json()
+      setData(result)
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'An error occurred'
+      setError(message)
+      console.error('Fetch error:', err)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   return {
     data,

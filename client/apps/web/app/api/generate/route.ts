@@ -40,7 +40,6 @@ export async function POST(request: NextRequest) {
     const generateUrl = `${apiBaseUrl}/articles/generate${force ? '?force=true' : ''}`
     const generateResponse = await fetchFromApi(generateUrl, {
       method: 'POST',
-      authorization: request.headers.get('authorization'),
       body: JSON.stringify({
         language,
         level,

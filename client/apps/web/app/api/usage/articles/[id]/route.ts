@@ -9,26 +9,18 @@ export const fetchCache = 'force-no-store'
  * Get token usage records for a specific article from FastAPI.
  *
  * Flow:
- * 1. Extract Authorization header
- * 2. Call FastAPI GET /usage/articles/{article_id}
- * 3. Return token usage records
+ * 1. Call FastAPI GET /usage/articles/{article_id}
+ * 2. Return token usage records
  */
-export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
     const { id: articleId } = params
 
     const url = `${apiBaseUrl}/usage/articles/${articleId}`
 
-    // Get Authorization header from client request
-    const authorization = request.headers.get('authorization')
-
-    if (!authorization) {
-      return NextResponse.json({ error: 'Authorization header required' }, { status: 401 })
-    }
-
     // Call FastAPI to get article usage
-    const response = await fetchFromApi(url, { authorization })
+    const response = await fetchFromApi(url)
 
     if (!response.ok) {
       if (response.status === 401) {

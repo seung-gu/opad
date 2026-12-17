@@ -32,7 +32,6 @@ export async function POST(request: NextRequest) {
 
     const response = await fetchFromApi(`${apiBaseUrl}/dictionary/search`, {
       method: 'POST',
-      authorization: request.headers.get('Authorization'),
       body: JSON.stringify(requestBody),
     })
 

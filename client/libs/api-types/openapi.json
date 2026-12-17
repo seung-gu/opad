@@ -119,26 +119,6 @@
         "title": "ArticleStatus",
         "type": "string"
       },
-      "AuthResponse": {
-        "description": "Response model for authentication.",
-        "properties": {
-          "token": {
-            "title": "Token",
-            "type": "string"
-          },
-          "user": {
-            "additionalProperties": true,
-            "title": "User",
-            "type": "object"
-          }
-        },
-        "required": [
-          "token",
-          "user"
-        ],
-        "title": "AuthResponse",
-        "type": "object"
-      },
       "CardWordResponse": {
         "description": "One saved word of a card, without what the card already has of it.",
         "properties": {
@@ -594,26 +574,6 @@
         "title": "JobResponse",
         "type": "object"
       },
-      "LoginRequest": {
-        "description": "Request model for user login.",
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "title": "LoginRequest",
-        "type": "object"
-      },
       "MeaningIndex-Input": {
         "description": "Where a meaning is in a word: its entry, sense, and subsense if it is one. \"1.0.2\" in the LLM's answer.",
         "properties": {
@@ -894,31 +854,6 @@
           "language"
         ],
         "title": "PublishRequest",
-        "type": "object"
-      },
-      "RegisterRequest": {
-        "description": "Request model for user registration.",
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "password": {
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password",
-          "name"
-        ],
-        "title": "RegisterRequest",
         "type": "object"
       },
       "SavedWordResponse": {
@@ -2327,195 +2262,6 @@
         ]
       }
     },
-    "/auth/login": {
-      "post": {
-        "description": "Login user and return JWT token.",
-        "operationId": "login_auth_login_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Wrong email or password"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
-          }
-        },
-        "summary": "Login",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/me": {
-      "get": {
-        "description": "Get current authenticated user info.",
-        "operationId": "get_me_auth_me_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No token, or the token is invalid, expired or for a user that no longer exists"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Get Me",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/register": {
-      "post": {
-        "description": "Register a new user.",
-        "operationId": "register_auth_register_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The password is too weak"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The email is already registered"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unexpected server error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later"
-          }
-        },
-        "summary": "Register",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/dictionary/search": {
       "post": {
         "description": "Search for word definition and lemma using hybrid approach.\n\nThis endpoint uses a hybrid approach combining:\n1. LLM (reduced prompt): Extracts lemma, related_words, and CEFR level\n2. Free Dictionary API: Provides definition, POS, pronunciation, and forms\n\nIf the hybrid approach fails, falls back to full LLM.\n\nRequires authentication to prevent API abuse.",
@@ -3101,7 +2847,7 @@
     },
     "/usage/articles/{article_id}": {
       "get": {
-        "description": "Get token usage records for a specific article.\n\nReturns all token usage records associated with the specified article.\nUsers can only access usage records for their own articles.\n\nArgs:\n    article_id: Article ID to get usage for\n    current_user: Authenticated user (required)\n\nReturns:\n    List of TokenUsageResponse objects sorted by created_at ascending",
+        "description": "Get token usage records for a specific article.\n\nReturns all token usage records associated with the specified article.\nUsers can only access usage records for their own articles.\n\nArgs:\n    article_id: Article ID to get usage for\n    user_id: WorkOS user id of the caller\n\nReturns:\n    List of TokenUsageResponse objects sorted by created_at ascending",
         "operationId": "get_article_usage_usage_articles__article_id__get",
         "parameters": [
           {
@@ -3193,7 +2939,7 @@
     },
     "/usage/me": {
       "get": {
-        "description": "Get current user's token usage summary.\n\nReturns aggregated token usage statistics for the authenticated user\nwithin the specified time window.\n\nArgs:\n    days: Number of days to look back (default: 30, range: 1-365)\n    current_user: Authenticated user (required)\n\nReturns:\n    TokenUsageSummary with total tokens, cost, breakdown by operation, and daily usage",
+        "description": "Get current user's token usage summary.\n\nReturns aggregated token usage statistics for the authenticated user\nwithin the specified time window.\n\nArgs:\n    days: Number of days to look back (default: 30, range: 1-365)\n    user_id: WorkOS user id of the caller\n\nReturns:\n    TokenUsageSummary with total tokens, cost, breakdown by operation, and daily usage",
         "operationId": "get_my_usage_usage_me_get",
         "parameters": [
           {

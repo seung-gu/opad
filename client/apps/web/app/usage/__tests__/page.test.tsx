@@ -9,7 +9,7 @@
  * - Data display when available
  * - Days selector interaction
  * - Authentication redirect
- * - API fetching with fetchWithAuth
+ * - API fetching
  */
 
 import React from 'react'
@@ -24,12 +24,12 @@ vi.mock('next/navigation', () => ({
   usePathname: vi.fn(() => '/usage'),
 }))
 
-vi.mock('@/contexts/AuthContext', () => ({
+vi.mock('@workos-inc/authkit-nextjs/components', () => ({
   useAuth: vi.fn(),
 }))
 
-vi.mock('@/lib/api', () => ({
-  fetchWithAuth: vi.fn(),
+vi.mock('@opad/libs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@opad/libs')>()),
   parseErrorResponse: vi.fn(),
 }))
 
@@ -81,11 +81,12 @@ vi.mock('@/components/UsageSummary', () => ({
 }))
 
 import { useRouter } from 'next/navigation'
-import { useAuth } from '@/contexts/AuthContext'
-import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
+import { useAuth } from '@workos-inc/authkit-nextjs/components'
+import { parseErrorResponse } from '@opad/libs'
 
 describe('UsagePage', () => {
   const mockPush = vi.fn()
+  const mockAssign = vi.fn()
   const mockFetch = vi.fn()
   const mockParseError = vi.fn()
 
@@ -109,30 +110,32 @@ describe('UsagePage', () => {
       push: mockPush,
     } as any)
 
-    vi.mocked(fetchWithAuth).mockClear()
     vi.mocked(parseErrorResponse).mockClear()
+    // The sign-in page is another site, so the page leaves with location.assign
+    vi.stubGlobal('location', { ...globalThis.location, assign: mockAssign })
   })
 
   afterEach(() => {
     vi.clearAllMocks()
+    vi.unstubAllGlobals()
   })
 
   describe('authentication', () => {
     it('should redirect to login when not authenticated', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: false,
+        user: null,
       } as any)
 
       render(<UsagePage />)
 
       await waitFor(() => {
-        expect(mockPush).toHaveBeenCalledWith('/login')
+        expect(mockAssign).toHaveBeenCalledWith('/login')
       })
     })
 
     it('should not redirect when authenticated', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -140,18 +143,18 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
       await waitFor(() => {
-        expect(mockPush).not.toHaveBeenCalledWith('/login')
+        expect(mockAssign).not.toHaveBeenCalled()
       })
     })
 
     it('should redirect to login when 401 response received', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -159,12 +162,12 @@ describe('UsagePage', () => {
         status: 401,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
       await waitFor(() => {
-        expect(mockPush).toHaveBeenCalledWith('/login')
+        expect(mockAssign).toHaveBeenCalledWith('/login')
       })
     })
   })
@@ -172,7 +175,7 @@ describe('UsagePage', () => {
   describe('loading state', () => {
     it('should show loading spinner initially', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockImplementationOnce(
@@ -182,7 +185,7 @@ describe('UsagePage', () => {
           }),
       )
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -191,7 +194,7 @@ describe('UsagePage', () => {
 
     it('should disable the period control while loading', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockImplementationOnce(
@@ -201,7 +204,7 @@ describe('UsagePage', () => {
           }),
       )
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -210,7 +213,7 @@ describe('UsagePage', () => {
 
     it('should hide loading state after data is fetched', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -218,7 +221,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -229,7 +232,7 @@ describe('UsagePage', () => {
 
     it('should update loading state when days selector changes', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -237,7 +240,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -260,7 +263,7 @@ describe('UsagePage', () => {
   describe('error state', () => {
     it('should show error alert when fetch fails', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -271,7 +274,7 @@ describe('UsagePage', () => {
       mockParseError.mockResolvedValueOnce('Server error')
 
       vi.mocked(parseErrorResponse).mockImplementation(mockParseError)
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -282,7 +285,7 @@ describe('UsagePage', () => {
 
     it('should display error message', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -293,7 +296,7 @@ describe('UsagePage', () => {
       mockParseError.mockResolvedValueOnce('Failed to load usage data')
 
       vi.mocked(parseErrorResponse).mockImplementation(mockParseError)
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -304,7 +307,7 @@ describe('UsagePage', () => {
 
     it('should show retry button in error state', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -315,7 +318,7 @@ describe('UsagePage', () => {
       mockParseError.mockResolvedValueOnce('Error occurred')
 
       vi.mocked(parseErrorResponse).mockImplementation(mockParseError)
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -326,7 +329,7 @@ describe('UsagePage', () => {
 
     it('should retry fetch when retry button clicked', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch
@@ -342,7 +345,7 @@ describe('UsagePage', () => {
       mockParseError.mockResolvedValueOnce('Error occurred')
 
       vi.mocked(parseErrorResponse).mockImplementation(mockParseError)
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -359,7 +362,7 @@ describe('UsagePage', () => {
 
     it('should clear error when data is successfully fetched after error', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch
@@ -375,7 +378,7 @@ describe('UsagePage', () => {
       mockParseError.mockResolvedValueOnce('Error occurred')
 
       vi.mocked(parseErrorResponse).mockImplementation(mockParseError)
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -394,7 +397,7 @@ describe('UsagePage', () => {
   describe('empty state', () => {
     it('should show empty state when no data', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -407,7 +410,7 @@ describe('UsagePage', () => {
         }),
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -418,7 +421,7 @@ describe('UsagePage', () => {
 
     it('should show empty state message', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -431,7 +434,7 @@ describe('UsagePage', () => {
         }),
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -442,7 +445,7 @@ describe('UsagePage', () => {
 
     it('should show empty state action button', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -455,7 +458,7 @@ describe('UsagePage', () => {
         }),
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -466,7 +469,7 @@ describe('UsagePage', () => {
 
     it('should navigate to articles when empty state button clicked', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -479,7 +482,7 @@ describe('UsagePage', () => {
         }),
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -497,7 +500,7 @@ describe('UsagePage', () => {
   describe('data display', () => {
     it('should render UsageSummary when data exists', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -505,7 +508,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -516,7 +519,7 @@ describe('UsagePage', () => {
 
     it('should pass summary data to UsageSummary component', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -524,7 +527,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -535,7 +538,7 @@ describe('UsagePage', () => {
 
     it('should pass correct days value to UsageSummary component', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -543,7 +546,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -554,7 +557,7 @@ describe('UsagePage', () => {
 
     it('should not show empty state when data exists', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -562,7 +565,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -573,7 +576,7 @@ describe('UsagePage', () => {
 
     it('should show data even with only partial data (has tokens)', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       const partialData: TokenUsageSummary = {
@@ -588,7 +591,7 @@ describe('UsagePage', () => {
         json: async () => partialData,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -599,7 +602,7 @@ describe('UsagePage', () => {
 
     it('should show data when only daily_usage exists', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       const dailyOnlyData: TokenUsageSummary = {
@@ -614,7 +617,7 @@ describe('UsagePage', () => {
         json: async () => dailyOnlyData,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -627,7 +630,7 @@ describe('UsagePage', () => {
   describe('days selector', () => {
     it('should render days selector', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -635,7 +638,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -644,7 +647,7 @@ describe('UsagePage', () => {
 
     it('should have default value of 30 days', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -652,7 +655,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -664,7 +667,7 @@ describe('UsagePage', () => {
 
     it('should have all time period options', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -672,7 +675,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -684,7 +687,7 @@ describe('UsagePage', () => {
 
     it('should fetch data with selected days value', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -692,7 +695,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -713,7 +716,7 @@ describe('UsagePage', () => {
 
     it('should fetch data when selector changes to 90 days', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -721,7 +724,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -738,7 +741,7 @@ describe('UsagePage', () => {
 
     it('should fetch data when selector changes to 365 days', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -746,7 +749,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -763,7 +766,7 @@ describe('UsagePage', () => {
 
     it('should disable selector when loading', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockImplementationOnce(
@@ -773,7 +776,7 @@ describe('UsagePage', () => {
           }),
       )
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -782,7 +785,7 @@ describe('UsagePage', () => {
 
     it('should enable selector after loading', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -790,7 +793,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -805,7 +808,7 @@ describe('UsagePage', () => {
   describe('refresh button', () => {
     it('should show refresh button when data exists', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -813,7 +816,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -824,7 +827,7 @@ describe('UsagePage', () => {
 
     it('should not show refresh button when no data', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -837,7 +840,7 @@ describe('UsagePage', () => {
         }),
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -848,7 +851,7 @@ describe('UsagePage', () => {
 
     it('should refetch data when refresh button clicked', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -856,7 +859,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -874,7 +877,7 @@ describe('UsagePage', () => {
 
     it('should show loading text on refresh button during loading', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch
@@ -889,7 +892,7 @@ describe('UsagePage', () => {
             }),
         )
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -908,7 +911,7 @@ describe('UsagePage', () => {
   describe('header navigation', () => {
     it('should have link to articles page', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -916,7 +919,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -929,7 +932,7 @@ describe('UsagePage', () => {
   describe('request cancellation', () => {
     it('should cancel previous request when days changes', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValue({
@@ -937,7 +940,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -957,7 +960,7 @@ describe('UsagePage', () => {
 
     it('should abort request on component unmount', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockImplementationOnce(
@@ -967,7 +970,7 @@ describe('UsagePage', () => {
           }),
       )
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       const { unmount } = render(<UsagePage />)
 
@@ -985,7 +988,7 @@ describe('UsagePage', () => {
   describe('page layout and UI', () => {
     it('should have main heading "Token Usage"', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -993,7 +996,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -1002,7 +1005,7 @@ describe('UsagePage', () => {
 
     it('should have subtitle text', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -1010,7 +1013,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 
@@ -1019,7 +1022,7 @@ describe('UsagePage', () => {
 
     it('should have time period label', async () => {
       vi.mocked(useAuth).mockReturnValue({
-        isAuthenticated: true,
+        user: { id: 'user_1' },
       } as any)
 
       mockFetch.mockResolvedValueOnce({
@@ -1027,7 +1030,7 @@ describe('UsagePage', () => {
         json: async () => mockSummary,
       })
 
-      vi.mocked(fetchWithAuth).mockImplementation(mockFetch)
+      vi.stubGlobal('fetch', mockFetch)
 
       render(<UsagePage />)
 

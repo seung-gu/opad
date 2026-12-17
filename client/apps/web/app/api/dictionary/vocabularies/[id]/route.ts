@@ -16,7 +16,6 @@ export async function DELETE(request: NextRequest, props: { params: Promise<{ id
     // Forward request to FastAPI
     const response = await fetchFromApi(`${apiBaseUrl}/dictionary/vocabularies/${vocabularyId}`, {
       method: 'DELETE',
-      authorization: request.headers.get('Authorization'),
     })
 
     if (!response.ok) {

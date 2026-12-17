@@ -8,8 +8,7 @@ from fastapi.responses import HTMLResponse
 
 from adapter.inbound.api.dependencies import get_job_queue
 from adapter.inbound.api.error import auth_errors, unavailable_errors
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.stats import get_database_stats, get_vocabulary_stats
 from port.outbound.job_queue import JobQueuePort
@@ -21,7 +20,7 @@ router = APIRouter(prefix="/stats", tags=["stats"])
 
 @router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def get_stats(
-    _current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    _user_id: Annotated[str, Depends(get_current_user_id)],
     job_queue: Annotated[JobQueuePort, Depends(get_job_queue)],
 ):
     """Get MongoDB database and Redis statistics."""

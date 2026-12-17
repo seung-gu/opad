@@ -55,11 +55,6 @@ graph TB
         subgraph Health["Health"]
             FastAPI__health["GET /health"]
         end
-        subgraph Auth["Auth"]
-            FastAPI__auth_register["POST /auth/register"]
-            FastAPI__auth_login["POST /auth/login"]
-            FastAPI__auth_me["GET /auth/me"]
-        end
         subgraph Meta["Meta"]
             FastAPI__endpoints["GET /endpoints"]
         end
@@ -250,7 +245,7 @@ generateResponse.status === 409  ← Response handling!
 
 #### Articles
 
-> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `UserRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes a service getter (`get_auth_service`, `get_dictionary_service`, `get_article_submission_service`, `get_publish_service`), the repository getters, or `get_job_queue`. Routes that go through a service (auth register/login, dictionary search, article generation, article publishing) receive only the inbound port they call. Article generation is delegated to `article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
+> **Internal note**: All endpoints use hexagonal architecture (ports and adapters pattern) internally. All database access goes through Protocol-based repositories (`ArticleRepository`, `VocabularyRepository`, `TokenUsageRepository`), and all external service calls go through Protocol-based ports (`DictionaryPort`, `LLMPort`, `NLPPort`, `JobQueuePort`). `bootstrap/api.py` builds these adapters into the services; `Depends()` in `adapter/inbound/api/dependencies.py` hands routes a service getter (`get_dictionary_service`, `get_article_submission_service`, `get_publish_service`), the repository getters, or `get_job_queue`. Routes that go through a service (dictionary search, article generation, article publishing) receive only the inbound port they call. Article generation is delegated to `article_submission.submit_generation()` (`ArticleSubmissionServicePort`) which orchestrates duplicate checking, article creation, and job enqueue via `JobQueuePort`. See [ARCHITECTURE.md - Hexagonal Architecture](ARCHITECTURE.md#hexagonal-architecture-ports-and-adapters) for details.
 
 - **GET** `/articles` - List articles with filters (status, language, level) and pagination
 - **POST** `/articles` - Publish an article as it is (checked, not generated)
@@ -296,9 +291,7 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 #### Authentication
 
-- **POST** `/auth/register` - Register a new user account
-- **POST** `/auth/login` - Authenticate and obtain JWT token
-- **GET** `/auth/me` - Get current authenticated user information
+The web signs in through WorkOS AuthKit and sends the session's access token as `Authorization: Bearer <token>`. The API checks it and uses its `sub`, the WorkOS user id, as the user. The API has no sign-up or login endpoints.
 
 #### Usage
 
@@ -315,12 +308,12 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 | Code | When | Endpoints |
 |------|------|-----------|
-| 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`); the password is too weak | `POST /articles`, `POST /auth/register` |
-| 401 | `Missing or invalid authentication token`: no token, or it is invalid, expired or for a user that no longer exists. `POST /auth/login` sends `Invalid email or password` | Every endpoint that needs a login, `POST /auth/login` |
+| 400 | The publish checks rejected the article (`{"detail": {"error": "rejected", "issues": [...]}}`) | `POST /articles` |
+| 401 | `Missing or invalid authentication token`: no token, or it is invalid or expired | Every endpoint that needs a login |
 | 403, 404 | The article, vocabulary card or saved word belongs to another user, or was not found | Endpoints that take an id |
-| 409 | The email is taken; the same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /auth/register`, `POST /articles/generate` |
+| 409 | The same article was asked for within 24 hours (`detail` carries `article_id` and `existing_job`) | `POST /articles/generate` |
 | 422 | The request does not fit its model (FastAPI's `detail` list) | Every endpoint with a body or query |
-| 500 | An unexpected failure | `POST /auth/register`, `POST /dictionary/search`, `POST /dictionary/vocabulary`, `DELETE /dictionary/vocabularies/{card_id}`, `DELETE /dictionary/vocabulary/{word_id}` |
+| 500 | An unexpected failure | `POST /dictionary/search`, `POST /dictionary/vocabulary`, `DELETE /dictionary/vocabularies/{card_id}`, `DELETE /dictionary/vocabulary/{word_id}` |
 | 502, 504 | The LLM failed (for example a wrong key), or did not answer in time | `POST /dictionary/search` |
 | 503 | The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later | Endpoints that use MongoDB, Redis or the LLM |
 
@@ -330,7 +323,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Save an article as it is, without generating it. Delegates to `publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
 
-**Auth**: Required (JWT)
+**Auth**: Required (WorkOS access token)
 
 **Request**:
 ```json
@@ -371,7 +364,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Create article and start generation (unified endpoint). Delegates to `article_submission.submit_generation(inputs, user_id, force)` (`ArticleSubmissionService`) which creates an `Article` domain object via `Article.create()` factory, checks for duplicates via `ArticleRepository.find_duplicate()`, saves via `ArticleRepository.save()`, and enqueues a job via `JobQueuePort.enqueue()`.
 
-**Auth**: Required (JWT)
+**Auth**: Required (WorkOS access token)
 
 **Request**:
 ```json
@@ -419,7 +412,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get article list with filters and pagination.
 
-**Auth**: Required (JWT) - Returns only articles owned by authenticated user
+**Auth**: Required (WorkOS access token) - Returns only articles owned by authenticated user
 
 **Query Parameters**:
 - `skip` (integer, default: 0): Number of articles to skip
@@ -463,7 +456,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get article metadata by ID.
 
-**Auth**: Required (JWT) - Users can only access their own articles
+**Auth**: Required (WorkOS access token) - Users can only access their own articles
 
 **Response** (200):
 ```json
@@ -493,7 +486,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get article content in markdown format.
 
-**Auth**: Required (JWT) - Users can only access their own articles
+**Auth**: Required (WorkOS access token) - Users can only access their own articles
 
 **Response** (200): Plain text markdown content
 
@@ -505,7 +498,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get the words saved from a specific article, newest first. Each comes with its own entry, as the dictionary had it when the word was saved.
 
-**Auth**: Required (JWT) - Users can only access their own articles' vocabularies
+**Auth**: Required (WorkOS access token) - Users can only access their own articles' vocabularies
 
 **Response** (200): a list of saved words, as in the response of [POST /dictionary/vocabulary](#post-dictionaryvocabulary).
 
@@ -515,7 +508,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Soft delete article by setting status='deleted'.
 
-**Auth**: Required (JWT) - Users can only delete their own articles
+**Auth**: Required (WorkOS access token) - Users can only delete their own articles
 
 **Response** (200):
 ```json
@@ -528,119 +521,13 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 ---
 
-### Authentication Endpoints
-
-#### POST /auth/register
-
-**Description**: Register a new user account.
-
-**Request**:
-```json
-{
-  "email": "user@example.com",
-  "password": "SecurePassword123",
-  "name": "User Name"
-}
-```
-
-**Password Requirements**:
-- Minimum 8 characters
-- At least one uppercase letter (A-Z)
-- At least one lowercase letter (a-z)
-- At least one number (0-9)
-
-**Response** (201 - Created):
-```json
-{
-  "token": "jwt_token_string",
-  "user": {
-    "id": "uuid",
-    "email": "user@example.com",
-    "name": "User Name"
-  }
-}
-```
-
-**Response** (400 - Invalid Password):
-```json
-{
-  "detail": "Password must contain at least one uppercase letter"
-}
-```
-
-**Response** (409 - Email Already Registered):
-```json
-{
-  "detail": "Email already registered"
-}
-```
-
----
-
-#### POST /auth/login
-
-**Description**: Authenticate and obtain JWT token.
-
-**Request**:
-```json
-{
-  "email": "user@example.com",
-  "password": "SecurePassword123"
-}
-```
-
-**Response** (200):
-```json
-{
-  "token": "jwt_token_string",
-  "user": {
-    "id": "uuid",
-    "email": "user@example.com",
-    "name": "User Name"
-  }
-}
-```
-
-**Response** (401 - Invalid Credentials):
-```json
-{
-  "detail": "Invalid email or password"
-}
-```
-
----
-
-#### GET /auth/me
-
-**Description**: Get current authenticated user information.
-
-**Auth**: Required (JWT)
-
-**Response** (200):
-```json
-{
-  "id": "uuid",
-  "email": "user@example.com",
-  "name": "User Name"
-}
-```
-
-**Response** (401 - Unauthorized):
-```json
-{
-  "detail": "Missing or invalid authentication token"
-}
-```
-
----
-
 ### Stats Endpoint
 
 #### GET /stats
 
 **Description**: Get MongoDB database and Redis statistics. Returns article collection size, index size, document counts by status, vocabulary statistics by language, and job queue statistics. Rendered as an HTML dashboard page.
 
-**Auth**: Required (JWT)
+**Auth**: Required (WorkOS access token)
 
 **Response** (200): HTML page with database statistics dashboard
 
@@ -661,7 +548,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Search for word definition, lemma, and grammatical metadata using a 3-step hybrid pipeline. Step 1: Lemma extraction -- German uses Stanza NLP (local, ~51ms) with a tiny LLM call for CEFR level; other languages use an LLM reduced prompt. Step 2: Free Dictionary API lookup using the extracted lemma. Step 3: LLM sense selection picks the best entry+sense+subsense from the API response using X.Y.Z format. Falls back to a full LLM prompt when the pipeline fails.
 
-**Auth**: Required (JWT) - Prevents API abuse
+**Auth**: Required (WorkOS access token) - Prevents API abuse
 
 **Request**:
 ```json
@@ -725,7 +612,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Save a looked-up word at the place it occurred. A place (the user, the article, the `span_id`) holds one saved word: saving there again replaces it and keeps its id. The same sense saved at another place of the article is another saved word.
 
-**Auth**: Required (JWT)
+**Auth**: Required (WorkOS access token)
 
 **Request**:
 ```json
@@ -785,7 +672,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Delete one saved word.
 
-**Auth**: Required (JWT) - Users can only delete their own vocabulary
+**Auth**: Required (WorkOS access token) - Users can only delete their own vocabulary
 
 **Response** (200):
 ```json
@@ -800,7 +687,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get the vocabulary cards: one per dictionary entry the user saved a word of, most saved first, then by lemma. Cards are not stored: they are made of the saved words when read.
 
-**Auth**: Required (JWT) - Returns only vocabularies owned by authenticated user
+**Auth**: Required (WorkOS access token) - Returns only vocabularies owned by authenticated user
 
 **Query Parameters**:
 - `language` (string, optional): Filter by language
@@ -856,7 +743,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Delete a vocabulary card: every saved word in it. `card_id` is the id of one of the card's saved words (the card's `id`).
 
-**Auth**: Required (JWT) - Users can only delete their own vocabulary
+**Auth**: Required (WorkOS access token) - Users can only delete their own vocabulary
 
 **Response** (200):
 ```json
@@ -873,7 +760,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get current user's token usage summary within a specified time window.
 
-**Auth**: Required (JWT)
+**Auth**: Required (WorkOS access token)
 
 **Query Parameters**:
 - `days` (integer, default: 30, range: 1-365): Number of days to look back
@@ -916,7 +803,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 **Description**: Get all token usage records for a specific article. Returns both article generation and dictionary search records.
 
-**Auth**: Required (JWT) - Users can only access their own articles' usage
+**Auth**: Required (WorkOS access token) - Users can only access their own articles' usage
 
 **Operation Types**:
 - `article_generation`: Token usage from CrewAI agents (Article Search, Article Selection, Article Rewrite). Each agent generates a separate record with `agent_name` in metadata.
@@ -1280,7 +1167,6 @@ def ensure_all_indexes(db) -> bool:
     """Ensure indexes for all collections. Called at app startup."""
     results = [
         MongoArticleRepository(db).ensure_indexes(),
-        MongoUserRepository(db).ensure_indexes(),
         MongoVocabularyRepository(db).ensure_indexes(),
         MongoTokenUsageRepository(db).ensure_indexes(),
     ]
@@ -2151,23 +2037,21 @@ describe('formatDate', () => {
 
 ### API Client Utilities (`lib/api.ts`)
 
-#### fetchWithAuth()
+#### fetchFromApi()
 
-Fetch wrapper that automatically adds JWT Authorization header from localStorage.
+Server-side only, for the API routes (`app/api/.../route.ts`). Forwards a request to FastAPI with the signed-in user's AuthKit access token.
 
 **Usage**:
 ```typescript
-import { fetchWithAuth } from '@/lib/api'
+import { apiBaseUrl, fetchFromApi } from '@/lib/api'
 
-const response = await fetchWithAuth('/api/articles', {
-  method: 'GET'
-})
+const response = await fetchFromApi(`${apiBaseUrl}/articles`)
 ```
 
 **Features**:
-- Automatically retrieves token from localStorage via `getToken()`
-- Adds `Authorization: Bearer <token>` header if token exists
-- Compatible with standard fetch API
+- Reads the access token from the AuthKit session with `withAuth()` and adds `Authorization: Bearer <token>`; nothing when no one is signed in
+- Aborts after 30 seconds by default (`timeoutMs`)
+- Browser code does not use it: it calls the `/api/*` routes with plain `fetch`, and the session cookie goes along
 
 ---
 
@@ -2340,7 +2224,7 @@ Generic hook for async data fetching with loading/error/data state management.
 **Features**:
 - Automatic loading state management
 - Error handling with message extraction
-- Automatic 401 redirect to login page
+- Automatic 401 redirect to `/login` (the AuthKit sign-in page)
 - Type-safe data state
 
 **Usage**:

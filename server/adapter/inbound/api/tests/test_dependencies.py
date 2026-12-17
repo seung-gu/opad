@@ -16,7 +16,6 @@ from fastapi import HTTPException
 from adapter.inbound.api.dependencies import (
     get_article_repo,
     get_article_submission_service,
-    get_auth_service,
     get_dictionary_service,
     get_publish_service,
     get_vocabulary_service,
@@ -99,7 +98,6 @@ class TestGetArticleRepo(unittest.TestCase):
 
 # Each service getter and the bootstrap builder it calls
 SERVICE_GETTERS = [
-    (get_auth_service, "build_auth_service"),
     (get_dictionary_service, "build_dictionary_service"),
     (get_article_submission_service, "build_article_submission_service"),
     (get_publish_service, "build_publish_service"),

@@ -27,9 +27,8 @@ from adapter.inbound.api.models.article import (
     PublishRequest,
 )
 from adapter.inbound.api.models.error import DuplicateArticle
-from adapter.inbound.api.models.user import UserResponse
 from adapter.inbound.api.models.vocabulary import SavedWordResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.errors import ArticleRejectedError, DomainError, DuplicateArticleError, EnqueueError
 from port.inbound.article_submission import ArticleSubmissionServicePort
@@ -72,12 +71,12 @@ def _build_article_response(article: Article) -> dict:
     }
 
 
-def _check_ownership(article: Article, current_user: UserResponse, article_id: str, action: str = "access") -> None:
+def _check_ownership(article: Article, user_id: str, article_id: str, action: str = "access") -> None:
     """Check if the current user owns the article."""
-    if not article.is_owned_by(current_user.id):
+    if not article.is_owned_by(user_id):
         logger.warning(
             f"Unauthorized {action} attempt",
-            extra={"articleId": article_id, "articleUserId": article.user_id, "requestUserId": current_user.id},
+            extra={"articleId": article_id, "articleUserId": article.user_id, "requestUserId": user_id},
         )
         raise HTTPException(status_code=403, detail=f"You don't have permission to {action} this article")
 
@@ -94,7 +93,7 @@ def _get_article_or_404(repo: ArticleRepository, article_id: str, check_deleted:
 
 @router.get("", responses={**auth_errors(), **unavailable_errors()})
 async def list_articles(
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     skip: int = 0,
     limit: int = 20,
@@ -114,7 +113,7 @@ async def list_articles(
         status,
         language,
         level,
-        current_user.id,
+        user_id,
         exclude_deleted=True,
     )
 
@@ -140,12 +139,12 @@ async def list_articles(
 )
 async def publish_article(
     request: PublishRequest,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     publish: Annotated[PublishServicePort, Depends(get_publish_service)],
 ):
     """Save an article as it is, after the checks every saved article passes. No duplicate check."""
     try:
-        article = publish.publish_new(current_user.id, request.content, request.language, request.source, request.level)
+        article = publish.publish_new(user_id, request.content, request.language, request.source, request.level)
     except ArticleRejectedError as e:
         raise HTTPException(status_code=400, detail={"error": "rejected", "issues": e.issues})
     except DomainError as e:
@@ -160,7 +159,7 @@ async def publish_article(
 )
 async def generate_article(
     request: GenerateRequest,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     article_submission: Annotated[ArticleSubmissionServicePort, Depends(get_article_submission_service)],
     force: bool = False,
 ):
@@ -173,7 +172,7 @@ async def generate_article(
     )
 
     try:
-        article = article_submission.submit_generation(inputs, current_user.id, force)
+        article = article_submission.submit_generation(inputs, user_id, force)
     except DuplicateArticleError as e:
         existing_job = None
         if e.job_data:
@@ -207,12 +206,12 @@ async def generate_article(
 )
 async def get_article(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Get article metadata by ID."""
     article = _get_article_or_404(repo, article_id)
-    _check_ownership(article, current_user, article_id)
+    _check_ownership(article, user_id, article_id)
 
     response_data = _build_article_response(article)
     return ArticleResponse(**response_data)
@@ -221,14 +220,14 @@ async def get_article(
 @router.get("/{article_id}/content", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def get_article_content(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Get article content (markdown)."""
     from fastapi.responses import Response
 
     article = _get_article_or_404(repo, article_id)
-    _check_ownership(article, current_user, article_id, "access")
+    _check_ownership(article, user_id, article_id, "access")
 
     if not article.has_content:
         raise HTTPException(status_code=404, detail="Article content not found")
@@ -243,19 +242,19 @@ async def get_article_content(
 )
 async def get_article_vocabularies(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     vocabulary: Annotated[VocabularyServicePort, Depends(get_vocabulary_service)],
 ):
     """Get the words saved from a specific article, newest first."""
     article = _get_article_or_404(repo, article_id)
-    _check_ownership(article, current_user, article_id, "access")
+    _check_ownership(article, user_id, article_id, "access")
 
-    words = vocabulary.find_words(current_user.id, article_id)
+    words = vocabulary.find_words(user_id, article_id)
 
     logger.info(
         "Article vocabularies retrieved",
-        extra={"articleId": article_id, "count": len(words), "userId": current_user.id},
+        extra={"articleId": article_id, "count": len(words), "userId": user_id},
     )
 
     return [SavedWordResponse.from_word(word) for word in words]
@@ -264,17 +263,17 @@ async def get_article_vocabularies(
 @router.delete("/{article_id}", responses={**auth_errors(), **unavailable_errors(), **article_errors()})
 async def delete_article(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[ArticleRepository, Depends(get_article_repo)],
 ):
     """Soft delete article."""
     article = _get_article_or_404(repo, article_id, check_deleted=False)
-    _check_ownership(article, current_user, article_id, "delete")
+    _check_ownership(article, user_id, article_id, "delete")
 
     success = repo.delete(article_id)
     if not success:
         raise HTTPException(status_code=503, detail="Failed to delete article")
 
-    logger.info("Article deleted via API", extra={"articleId": article_id, "userId": current_user.id})
+    logger.info("Article deleted via API", extra={"articleId": article_id, "userId": user_id})
 
     return {"success": True, "article_id": article_id, "message": "Article soft deleted (status='deleted')"}

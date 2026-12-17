@@ -5,13 +5,11 @@ from unittest.mock import MagicMock
 from adapter.outbound.crew.article_generator import CrewAIArticleGenerator
 from adapter.outbound.mongodb.article_repository import MongoArticleRepository
 from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
-from adapter.outbound.mongodb.user_repository import MongoUserRepository
 from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 from adapter.outbound.redis_job_queue import RedisJobQueueAdapter
 from adapter.outbound.stanza import StanzaAdapter
 from bootstrap.api import (
     build_article_submission_service,
-    build_auth_service,
     build_dictionary_service,
     build_publish_service,
     build_vocabulary_service,
@@ -20,7 +18,6 @@ from bootstrap.api import (
 from bootstrap.worker import bootstrap_worker
 from services.article_generation_service import ArticleGenerationService
 from services.article_submission_service import ArticleSubmissionService
-from services.auth_service import AuthService
 from services.dictionary_service import DictionaryService
 from services.publish_service import PublishService
 from services.token_usage_service import TokenUsageService
@@ -28,10 +25,6 @@ from services.vocabulary_service import VocabularyService
 
 
 def test_api_service_builders_use_real_adapters():
-    auth = build_auth_service(MagicMock())
-    assert isinstance(auth, AuthService)
-    assert isinstance(auth.repo, MongoUserRepository)
-
     dictionary = build_dictionary_service(MagicMock())
     assert isinstance(dictionary, DictionaryService)
     assert isinstance(dictionary.nlp, StanzaAdapter)

@@ -1,7 +1,5 @@
-import { fetchWithAuth } from '@/lib/api'
-
 async function deleteAt(url: string): Promise<void> {
-  const response = await fetchWithAuth(url, { method: 'DELETE' })
+  const response = await fetch(url, { method: 'DELETE' })
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}))

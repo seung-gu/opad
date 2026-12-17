@@ -1,17 +1,10 @@
-/* eslint-disable unicorn/prefer-global-this, @typescript-eslint/no-explicit-any, sonarjs/no-duplicate-string */
+/* eslint-disable @typescript-eslint/no-explicit-any, sonarjs/no-duplicate-string */
 /**
- * Tests for API client utilities.
- * Note: Using `global.fetch` for mocking is standard practice in tests
+ * Tests for `parseErrorResponse`, which the pages use to read API errors.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { parseErrorResponse, fetchWithAuth } from '../api'
-import { getToken } from '../auth'
-
-// Mock the auth module
-vi.mock('../auth', () => ({
-  getToken: vi.fn(),
-}))
+import { describe, it, expect, vi } from 'vitest'
+import { parseErrorResponse } from '@opad/libs'
 
 describe('api', () => {
   describe('parseErrorResponse', () => {
@@ -343,141 +336,6 @@ describe('api', () => {
 
         expect(result).toBe(customDefault)
       })
-    })
-  })
-
-  describe('fetchWithAuth', () => {
-    beforeEach(() => {
-      vi.clearAllMocks()
-      global.fetch = vi.fn()
-    })
-
-    afterEach(() => {
-      vi.clearAllMocks()
-    })
-
-    it('should make fetch request with Authorization header when token exists', async () => {
-      vi.mocked(getToken).mockReturnValue('test-token-123')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint')
-
-      expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
-        headers: {
-          Authorization: 'Bearer test-token-123',
-        },
-      })
-    })
-
-    it('should make fetch request without Authorization header when token is null', async () => {
-      vi.mocked(getToken).mockReturnValue(null)
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint')
-
-      expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
-        headers: {},
-      })
-    })
-
-    it('should preserve existing headers', async () => {
-      vi.mocked(getToken).mockReturnValue('test-token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint', {
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      })
-
-      expect(global.fetch).toHaveBeenCalledWith('/api/endpoint', {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer test-token',
-        },
-      })
-    })
-
-    it('should merge headers correctly', async () => {
-      vi.mocked(getToken).mockReturnValue('my-token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/test', {
-        method: 'POST',
-        headers: {
-          'X-Custom-Header': 'custom-value',
-        },
-      })
-
-      const callArgs = (global.fetch as any).mock.calls[0]
-      expect(callArgs[1].headers).toEqual({
-        'X-Custom-Header': 'custom-value',
-        Authorization: 'Bearer my-token',
-      })
-    })
-
-    it('should preserve other request options', async () => {
-      vi.mocked(getToken).mockReturnValue('token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint', {
-        method: 'POST',
-        body: JSON.stringify({ test: 'data' }),
-      })
-
-      const callArgs = (global.fetch as any).mock.calls[0]
-      expect(callArgs[1].method).toBe('POST')
-      expect(callArgs[1].body).toBe(JSON.stringify({ test: 'data' }))
-    })
-
-    it('should return fetch response', async () => {
-      vi.mocked(getToken).mockReturnValue('token')
-      const mockResponse = { ok: true, status: 200 }
-      global.fetch = vi.fn().mockResolvedValue(mockResponse)
-
-      const result = await fetchWithAuth('/api/endpoint')
-
-      expect(result).toBe(mockResponse)
-    })
-
-    it('should work with POST requests', async () => {
-      vi.mocked(getToken).mockReturnValue('test-token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint', {
-        method: 'POST',
-        body: 'test-body',
-      })
-
-      const callArgs = (global.fetch as any).mock.calls[0]
-      expect(callArgs[1].method).toBe('POST')
-      expect(callArgs[1].body).toBe('test-body')
-      expect(callArgs[1].headers['Authorization']).toBe('Bearer test-token')
-    })
-
-    it('should work with PUT requests', async () => {
-      vi.mocked(getToken).mockReturnValue('test-token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint', {
-        method: 'PUT',
-      })
-
-      const callArgs = (global.fetch as any).mock.calls[0]
-      expect(callArgs[1].method).toBe('PUT')
-      expect(callArgs[1].headers['Authorization']).toBe('Bearer test-token')
-    })
-
-    it('should work with DELETE requests', async () => {
-      vi.mocked(getToken).mockReturnValue('test-token')
-      global.fetch = vi.fn().mockResolvedValue({ ok: true })
-
-      await fetchWithAuth('/api/endpoint', {
-        method: 'DELETE',
-      })
-
-      const callArgs = (global.fetch as any).mock.calls[0]
-      expect(callArgs[1].method).toBe('DELETE')
     })
   })
 })
