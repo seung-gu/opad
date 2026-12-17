@@ -293,6 +293,13 @@ Note: Dictionary search and Vocabulary CRUD share the `/dictionary` URL prefix b
 
 The web signs in through WorkOS AuthKit and sends the session's access token as `Authorization: Bearer <token>`. The API checks it and uses its `sub`, the WorkOS user id, as the user. The API has no sign-up or login endpoints.
 
+#### MCP
+
+- `/mcp` - MCP server (Streamable HTTP) for MCP clients such as claude.ai. The client signs in through AuthKit (OAuth); without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`. Opened only when `AUTHKIT_DOMAIN` is set
+- Tools, all read-only, all for the signed-in user:
+  - `get_guide(stage, language, level?, length?)` - the writing rules for one stage (`find`, `rewrite`, `review`, `publish`)
+  - `find_known_words(language, level?)` - the user's saved words, up to one level above `level`
+
 #### Usage
 
 - **GET** `/usage/me` - Get current user's token usage summary
