@@ -3,7 +3,7 @@
 import logging
 import os
 import sys
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -21,9 +21,11 @@ _src_path = Path(__file__).parents[3]
 sys.path.insert(0, str(_src_path))
 
 from adapter.inbound.api.routes import articles, dictionary, health, jobs, stats, usage, vocabulary
+from adapter.inbound.api.security import create_mcp_auth
+from adapter.inbound.mcp.server import create_server
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
-from bootstrap.api import get_nlp, shared_job_queue
+from bootstrap.api import build_vocabulary_service, get_nlp, shared_job_queue
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -63,8 +65,29 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Failed to preload Stanza pipeline: %s", e)
 
-    yield  # App runs here
+    # Keep the MCP session manager open while the app runs. /mcp exists only with login
+    async with mcp_app.lifespan(app) if mcp_app else nullcontext():
+        yield  # App runs here
 
+
+def create_mcp_app():
+    """The MCP server at /mcp, for MCP clients such as claude.ai. None when login is not set up.
+
+    It is not opened without login (AUTHKIT_DOMAIN): its tools read each user's saved words,
+    and without a token they take the user id from the request's _meta, which the caller writes.
+    """
+    auth = create_mcp_auth()
+    if auth is None:
+        logger.info("AUTHKIT_DOMAIN is not set, so /mcp is not opened")
+        return None
+    client = get_mongodb_client()
+    if client is None:
+        raise RuntimeError("MongoDB is unavailable, so /mcp cannot start")
+    server = create_server(build_vocabulary_service(client[DATABASE_NAME]), auth=auth)
+    return server.http_app(path="/mcp")
+
+
+mcp_app = create_mcp_app()
 
 # Create FastAPI app
 app = FastAPI(
@@ -118,6 +141,11 @@ app.include_router(usage.router)
 async def root():
     """Root endpoint."""
     return {"service": SERVICE_NAME, "version": VERSION, "status": "running"}
+
+
+if mcp_app:
+    # Mounted at "/" so its address is /mcp. It takes every path, so routes go above this line
+    app.mount("/", mcp_app)
 
 
 if __name__ == "__main__":

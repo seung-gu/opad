@@ -1,7 +1,7 @@
 """MCP server: the tools it lists and what calling them returns.
 
 Connects with the in-memory client (fastmcp.Client), so no server is started. The services are
-the real ones; only the vocabulary repository is a fake.
+the real ones; only the vocabulary repository is a fake. Login over /mcp is in test_login.py.
 """
 
 import asyncio

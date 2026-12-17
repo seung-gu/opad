@@ -21,6 +21,13 @@ NEXT_PUBLIC_WORKOS_REDIRECT_URI=https://<웹 주소>/callback  # WorkOS 대시�
 # WorkOS 대시보드 → API Keys의 Client ID
 WORKOS_CLIENT_ID=client_...
 
+# MCP 로그인: AUTHKIT_DOMAIN이 없으면 /mcp는 열리지 않음. 있으면 BASE_URL도 넣어야 API가 뜸
+# AuthKit 도메인 (https:// 포함)
+AUTHKIT_DOMAIN=https://<이름>.authkit.app
+# API의 공개 주소. MCP 클라이언트의 토큰은 BASE_URL/mcp 앞으로 발급됨
+# WorkOS 대시보드의 Resource Indicator에 BASE_URL/mcp가 같은 주소로 있어야 함 (CIMD·DCR도 켜기)
+BASE_URL=https://<API 주소>
+
 # CORS 설정 (선택사항, 기본값: "*")
 # 프로덕션에서는 반드시 명시적 도메인 설정 권장
 # 예: CORS_ORIGINS=https://app.example.com,https://www.example.com

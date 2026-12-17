@@ -120,6 +120,8 @@ For detailed local setup instructions, see [SETUP.md](./docs/SETUP.md).
    **API service:**
    ```
    WORKOS_CLIENT_ID=<WorkOS dashboard → API Keys>
+   AUTHKIT_DOMAIN=https://<name>.authkit.app
+   BASE_URL=https://<public API address, the one MCP clients connect to>
    CORS_ORIGINS=https://${{ web.RAILWAY_PUBLIC_DOMAIN }}
    OPENAI_API_KEY=your-key
    SERPER_API_KEY=your-key
