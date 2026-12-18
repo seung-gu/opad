@@ -111,7 +111,7 @@ def test_an_article_handed_in_without_reading_the_guide_is_sent_back(server):
 
 
 def test_the_guide_for_another_stage_does_not_count(server):
-    review_guide = ("get_guide", {"stage": "review", "language": "German"})
+    review_guide = ("get_guide", {"stage": "review", "language": "German", "level": "B1"})
     _, result = _run(
         server, review_guide, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
     )
@@ -137,8 +137,10 @@ def test_a_guide_call_that_failed_does_not_count(server):
 
 
 def test_a_guide_for_another_level_does_not_count(server):
-    no_level = ("get_guide", {"stage": "rewrite", "language": "German"})  # the article is B1
-    _, result = _run(server, no_level, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
+    other_level = ("get_guide", {"stage": "rewrite", "language": "German", "level": "A2"})  # the article is B1
+    _, result = _run(
+        server, other_level, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
+    )
 
     assert 'Call get_guide with stage "rewrite"' in retry_prompts(result)[0]
     assert result.output == REWRITTEN
