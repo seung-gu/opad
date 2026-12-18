@@ -296,9 +296,10 @@ The web signs in through WorkOS AuthKit and sends the session's access token as 
 #### MCP
 
 - `/mcp` - MCP server (Streamable HTTP) for MCP clients such as claude.ai. The client signs in through AuthKit (OAuth); without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`. Opened only when `AUTHKIT_DOMAIN` is set
-- Tools, all read-only, all for the signed-in user:
+- Tools, all for the signed-in user. `language` is a supported language name (`LANGUAGES`: German, English, French, Spanish, Italian, Korean); any other value is refused before the tool runs:
   - `get_guide(stage, language, level?, length?)` - the writing rules for one stage (`find`, `rewrite`, `review`, `publish`)
   - `find_known_words(language, level?)` - the user's saved words, up to one level above `level`
+  - `publish_article(content, language, level?, source?)` - saves an article for the user, as `POST /articles` does, and returns its link `<WEB_URL>/articles/<id>`. `content` is Markdown starting with `# Title`; `source` (a `SourceInfo`) is put above the article. An article the publish checks reject is not saved: the tool error starts with `Not saved. Fix this and publish again:` and lists what to fix
 
 #### Usage
 

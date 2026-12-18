@@ -2,10 +2,6 @@
 
 import logging
 import sys
-from pathlib import Path
-
-# Add server to path (main.py is at server/adapter/inbound/worker/main.py)
-sys.path.insert(0, str(Path(__file__).parents[3]))
 
 from adapter.inbound.worker.processor import run_worker_loop
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
