@@ -134,66 +134,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Login
-         * @description Login user and return JWT token.
-         */
-        post: operations["login_auth_login_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Me
-         * @description Get current authenticated user info.
-         */
-        get: operations["get_me_auth_me_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Register
-         * @description Register a new user.
-         */
-        post: operations["register_auth_register_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/dictionary/search": {
         parameters: {
             query?: never;
@@ -378,7 +318,7 @@ export interface paths {
          *
          *     Args:
          *         article_id: Article ID to get usage for
-         *         current_user: Authenticated user (required)
+         *         user_id: WorkOS user id of the caller
          *
          *     Returns:
          *         List of TokenUsageResponse objects sorted by created_at ascending
@@ -408,7 +348,7 @@ export interface paths {
          *
          *     Args:
          *         days: Number of days to look back (default: 30, range: 1-365)
-         *         current_user: Authenticated user (required)
+         *         user_id: WorkOS user id of the caller
          *
          *     Returns:
          *         TokenUsageSummary with total tokens, cost, breakdown by operation, and daily usage
@@ -480,18 +420,6 @@ export interface components {
          * @enum {string}
          */
         ArticleStatus: "running" | "completed" | "failed" | "deleted";
-        /**
-         * AuthResponse
-         * @description Response model for authentication.
-         */
-        AuthResponse: {
-            /** Token */
-            token: string;
-            /** User */
-            user: {
-                [key: string]: unknown;
-            };
-        };
         /**
          * CardWordResponse
          * @description One saved word of a card, without what the card already has of it.
@@ -727,19 +655,6 @@ export interface components {
             updated_at?: string | null;
         };
         /**
-         * LoginRequest
-         * @description Request model for user login.
-         */
-        LoginRequest: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /** Password */
-            password: string;
-        };
-        /**
          * MeaningIndex
          * @description Where a meaning is in a word: its entry, sense, and subsense if it is one. "1.0.2" in the LLM's answer.
          */
@@ -876,21 +791,6 @@ export interface components {
             level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
             /** @description Where the article came from; shown above it */
             source?: components["schemas"]["SourceInfo"] | null;
-        };
-        /**
-         * RegisterRequest
-         * @description Request model for user registration.
-         */
-        RegisterRequest: {
-            /**
-             * Email
-             * Format: email
-             */
-            email: string;
-            /** Name */
-            name: string;
-            /** Password */
-            password: string;
         };
         /**
          * SavedWordResponse
@@ -1704,164 +1604,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    login_auth_login_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthResponse"];
-                };
-            };
-            /** @description Wrong email or password */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_me_auth_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description No token, or the token is invalid, expired or for a user that no longer exists */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    register_auth_register_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RegisterRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthResponse"];
-                };
-            };
-            /** @description The password is too weak */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description The email is already registered */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Unexpected server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The database, the job queue or the LLM is unavailable or overloaded, or saving failed. Try again later */

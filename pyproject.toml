@@ -22,10 +22,7 @@ dependencies = [
 api = [
     "fastapi>=0.104.0",
     "uvicorn[standard]>=0.24.0",
-    "python-jose[cryptography]>=3.3.0",
-    "bcrypt>=4.0.0",
     "python-multipart>=0.0.6",
-    "email-validator>=2.0.0",
     "stanza>=1.9.0",
     # Stanza's own dependency, listed so tool.uv.sources can point it at the CPU-only index
     "torch",
@@ -87,6 +84,6 @@ select = ["E", "F", "I", "UP"]
 ignore = ["E501"]  # the formatter wraps code; long strings and comments stay as written
 
 [tool.ruff.lint.per-file-ignores]
-"server/adapter/inbound/api/main.py" = ["E402"]  # load_dotenv() and sys.path must run before the imports
+"server/adapter/inbound/api/main.py" = ["E402"]  # load_dotenv() must run before the imports
 "scripts/*" = ["E402"]
 "client/libs/api-types/sync_from_backend.py" = ["E402"]

@@ -13,6 +13,10 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchFromApi, apiBaseUrl } from '@/lib/api'
 
+// fetchFromApi reads the signed-in user's access token from the AuthKit session
+const { withAuth } = vi.hoisted(() => ({ withAuth: vi.fn() }))
+vi.mock('@workos-inc/authkit-nextjs', () => ({ withAuth }))
+
 // Mock the Next.js modules
 vi.mock('next/server', () => ({
   NextRequest: class NextRequest {
@@ -508,6 +512,7 @@ describe('buildQueryString', () => {
 describe('fetchFromApi', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    withAuth.mockResolvedValue({ user: null })
   })
 
   afterEach(() => {
@@ -536,7 +541,8 @@ describe('fetchFromApi', () => {
       )
     })
 
-    test('should include Authorization header when provided', async () => {
+    test("should send the signed-in user's access token as a Bearer header", async () => {
+      withAuth.mockResolvedValue({ user: { id: 'user_1' }, accessToken: 'token123' })
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ success: true }),
@@ -544,20 +550,19 @@ describe('fetchFromApi', () => {
       globalThis.fetch = mockFetch
 
       const url = 'http://api.example.com/articles'
-      const authorization = 'Bearer token123'
-      await fetchFromApi(url, { authorization })
+      await fetchFromApi(url)
 
       expect(mockFetch).toHaveBeenCalledWith(
         url,
         expect.objectContaining({
           headers: expect.objectContaining({
-            Authorization: authorization,
+            Authorization: 'Bearer token123',
           }),
         }),
       )
     })
 
-    test('should not include Authorization header when null/missing', async () => {
+    test('should not include Authorization header when no one is signed in', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ success: true }),
@@ -565,7 +570,7 @@ describe('fetchFromApi', () => {
       globalThis.fetch = mockFetch
 
       const url = 'http://api.example.com/articles'
-      await fetchFromApi(url, { authorization: null })
+      await fetchFromApi(url)
 
       const callArgs = mockFetch.mock.calls[0][1] as any
       expect(callArgs.headers).not.toHaveProperty('Authorization')
@@ -603,19 +608,19 @@ describe('fetchFromApi', () => {
   })
 
   describe('method and body support', () => {
-    test('should send POST with body and forward authorization', async () => {
+    test('should send POST with body and the access token', async () => {
+      withAuth.mockResolvedValue({ user: { id: 'user_1' }, accessToken: 'xyz' })
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ id: 'abc' }),
       })
       globalThis.fetch = mockFetch
 
-      const url = 'http://api.example.com/auth/login'
-      const body = JSON.stringify({ email: 'a@b.c', password: 'pw' })
+      const url = 'http://api.example.com/articles/generate'
+      const body = JSON.stringify({ language: 'German', level: 'B1' })
       await fetchFromApi(url, {
         method: 'POST',
         body,
-        authorization: 'Bearer xyz',
       })
 
       expect(mockFetch).toHaveBeenCalledWith(

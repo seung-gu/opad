@@ -12,10 +12,12 @@ from pydantic_ai.messages import RetryPromptPart
 from adapter.inbound.agent.rewriter import RewriterAgent
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
+from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.guide import GUIDE
 from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -62,7 +64,7 @@ def server():
     word = Word(language="German", lemma="Haus", entries=(entry,), origin=Origin(source="api"))
     lookup = WordLookup(word=word, level="A1")
     service.save("u1", lookup, "a1", "Haus", "", "span-1")
-    return create_server(service)
+    return create_server(service, PublishService(FakeArticleRepository()), "")
 
 
 def _run(server, *steps, user_id: str | None = "u1"):
@@ -109,7 +111,7 @@ def test_an_article_handed_in_without_reading_the_guide_is_sent_back(server):
 
 
 def test_the_guide_for_another_stage_does_not_count(server):
-    review_guide = ("get_guide", {"stage": "review", "language": "German"})
+    review_guide = ("get_guide", {"stage": "review", "language": "German", "level": "B1"})
     _, result = _run(
         server, review_guide, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
     )
@@ -135,8 +137,10 @@ def test_a_guide_call_that_failed_does_not_count(server):
 
 
 def test_a_guide_for_another_level_does_not_count(server):
-    no_level = ("get_guide", {"stage": "rewrite", "language": "German"})  # the article is B1
-    _, result = _run(server, no_level, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN}))
+    other_level = ("get_guide", {"stage": "rewrite", "language": "German", "level": "A2"})  # the article is B1
+    _, result = _run(
+        server, other_level, (OUTPUT, {"response": REWRITTEN}), GUIDE_CALL, (OUTPUT, {"response": REWRITTEN})
+    )
 
     assert 'Call get_guide with stage "rewrite"' in retry_prompts(result)[0]
     assert result.output == REWRITTEN

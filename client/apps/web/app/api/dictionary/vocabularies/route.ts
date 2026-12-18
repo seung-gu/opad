@@ -17,7 +17,6 @@ export async function POST(request: NextRequest) {
     // Forward request to FastAPI
     const response = await fetchFromApi(`${apiBaseUrl}/dictionary/vocabulary`, {
       method: 'POST',
-      authorization: request.headers.get('Authorization'),
       body: JSON.stringify(body),
     })
 
@@ -51,9 +50,7 @@ export async function GET(request: NextRequest) {
     const url = `${apiBaseUrl}/dictionary/vocabularies${queryParams.toString() ? '?' + queryParams.toString() : ''}`
 
     // Forward request to FastAPI
-    const response = await fetchFromApi(url, {
-      authorization: request.headers.get('Authorization'),
-    })
+    const response = await fetchFromApi(url)
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))

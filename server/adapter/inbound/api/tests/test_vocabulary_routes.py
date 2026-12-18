@@ -2,7 +2,6 @@
 
 import sys
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[4]))  # server/
@@ -12,8 +11,7 @@ from fastapi.testclient import TestClient
 
 from adapter.inbound.api.dependencies import get_vocabulary_service
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.language import GERMAN
 from domain.model.vocabulary import Entry, Form, MeaningIndex, Origin, Sense, Subsense, Word, WordLookup
@@ -87,17 +85,6 @@ def save_request(word: Word = BANK, index: dict | None = None, **overrides) -> d
     return request
 
 
-def mock_user(user_id: str = USER_ID) -> UserResponse:
-    return UserResponse(
-        id=user_id,
-        email="test@example.com",
-        name="Test User",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
-        provider="email",
-    )
-
-
 def deny():
     raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -106,7 +93,7 @@ class VocabularyRouteTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
         self.repo = FakeVocabularyRepository()
-        app.dependency_overrides[get_current_user_required] = lambda: mock_user()
+        app.dependency_overrides[get_current_user_id] = lambda: USER_ID
         app.dependency_overrides[get_vocabulary_service] = lambda: VocabularyService(self.repo)
 
     def tearDown(self):
@@ -186,7 +173,7 @@ class TestAddVocabulary(VocabularyRouteTest):
         self.assertEqual(self.repo.store, {})
 
     def test_requires_authentication(self):
-        app.dependency_overrides[get_current_user_required] = deny
+        app.dependency_overrides[get_current_user_id] = deny
 
         response = self.client.post("/dictionary/vocabulary", json=save_request())
 
@@ -260,7 +247,7 @@ class TestGetVocabulariesList(VocabularyRouteTest):
 
     def test_only_the_users_own_cards(self):
         self.save()
-        app.dependency_overrides[get_current_user_required] = lambda: mock_user("someone-else")
+        app.dependency_overrides[get_current_user_id] = lambda: "someone-else"
 
         self.assertEqual(self.cards(), [])
 
@@ -268,7 +255,7 @@ class TestGetVocabulariesList(VocabularyRouteTest):
         self.assertEqual(self.cards("?limit=5000"), [])
 
     def test_requires_authentication(self):
-        app.dependency_overrides[get_current_user_required] = deny
+        app.dependency_overrides[get_current_user_id] = deny
 
         response = self.client.get("/dictionary/vocabularies")
 
@@ -296,7 +283,7 @@ class TestDeleteVocabularyCard(VocabularyRouteTest):
 
     def test_permission_denied(self):
         word = self.save()
-        app.dependency_overrides[get_current_user_required] = lambda: mock_user("someone-else")
+        app.dependency_overrides[get_current_user_id] = lambda: "someone-else"
 
         response = self.client.delete(f"/dictionary/vocabularies/{word['id']}")
 
@@ -319,7 +306,7 @@ class TestDeleteVocabularyCard(VocabularyRouteTest):
         self.assertEqual(response.status_code, 500)
 
     def test_requires_authentication(self):
-        app.dependency_overrides[get_current_user_required] = deny
+        app.dependency_overrides[get_current_user_id] = deny
 
         response = self.client.delete("/dictionary/vocabularies/some-id")
 
@@ -352,7 +339,7 @@ class TestDeleteVocabularyWord(VocabularyRouteTest):
 
     def test_permission_denied(self):
         word = self.save()
-        app.dependency_overrides[get_current_user_required] = lambda: mock_user("someone-else")
+        app.dependency_overrides[get_current_user_id] = lambda: "someone-else"
 
         response = self.client.delete(f"/dictionary/vocabulary/{word['id']}")
 
@@ -360,7 +347,7 @@ class TestDeleteVocabularyWord(VocabularyRouteTest):
         self.assertIn(word["id"], self.repo.store)
 
     def test_requires_authentication(self):
-        app.dependency_overrides[get_current_user_required] = deny
+        app.dependency_overrides[get_current_user_id] = deny
 
         response = self.client.delete("/dictionary/vocabulary/some-id")
 

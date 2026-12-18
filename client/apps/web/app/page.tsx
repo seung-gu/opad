@@ -6,8 +6,7 @@ import Link from 'next/link'
 import InputForm from '@/components/InputForm'
 import SiteHeader from '@/components/SiteHeader'
 import ErrorAlert from '@/components/ErrorAlert'
-import { fetchWithAuth } from '@/lib/api'
-import { useAuth } from '@/contexts/AuthContext'
+import { useAuth } from '@workos-inc/authkit-nextjs/components'
 import { Article, ArticleListResponse, formatDate } from '@opad/libs'
 
 const STEPS = [
@@ -21,7 +20,7 @@ const RECENT_LIMIT = 3
 
 export default function Home() {
   const router = useRouter()
-  const { isAuthenticated } = useAuth()
+  const isAuthenticated = Boolean(useAuth().user)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState({
@@ -40,7 +39,7 @@ export default function Home() {
       return
     }
     try {
-      const response = await fetchWithAuth(`/api/articles?skip=0&limit=${RECENT_LIMIT}`)
+      const response = await fetch(`/api/articles?skip=0&limit=${RECENT_LIMIT}`)
       if (!response.ok) return
       const data: ArticleListResponse = await response.json()
       setRecent(data.articles)
@@ -61,7 +60,7 @@ export default function Home() {
     let interval: ReturnType<typeof setInterval> | null = null
 
     const loadStatus = () => {
-      fetchWithAuth(`/api/status?job_id=${currentJobId}`)
+      fetch(`/api/status?job_id=${currentJobId}`)
         .then((res) => res.json())
         .then((data) => {
           setProgress({
@@ -125,14 +124,14 @@ export default function Home() {
     force = false,
   ): Promise<void> => {
     if (!isAuthenticated) {
-      router.push('/login')
+      globalThis.location.assign('/login')
       return
     }
 
     setError(null)
     setGenerating(true)
     try {
-      const response = await fetchWithAuth('/api/generate', {
+      const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...inputs, force }),
@@ -277,9 +276,9 @@ export default function Home() {
           ) : (
             <section className="border-t border-border-card pt-8">
               <p className="text-[14px] leading-relaxed text-text-dim">
-                <Link href="/login" className="font-medium text-accent">
+                <a href="/login" className="font-medium text-accent">
                   Sign in
-                </Link>{' '}
+                </a>{' '}
                 to keep your articles and the words you look up.
               </p>
             </section>

@@ -16,9 +16,10 @@
     "check": "biome check ."
   },
   "dependencies": {
-    "@opad/libs": "workspace:*",
     "@aws-sdk/client-s3": "^3.962.0",
+    "@opad/libs": "workspace:*",
     "@tailwindcss/typography": "^0.5.19",
+    "@workos-inc/authkit-nextjs": "^4.7.0",
     "mermaid": "^11.12.2",
     "next": "^15.0.0",
     "react": "^19.0.0",

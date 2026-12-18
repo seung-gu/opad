@@ -100,19 +100,6 @@ def duplicate_article_errors() -> dict:
     }
 
 
-def register_errors() -> dict:
-    """400 and 409 from registering."""
-    return {
-        status.HTTP_400_BAD_REQUEST: _error("The password is too weak"),
-        status.HTTP_409_CONFLICT: _error("The email is already registered"),
-    }
-
-
-def login_errors() -> dict:
-    """401 from logging in."""
-    return {status.HTTP_401_UNAUTHORIZED: _error("Wrong email or password")}
-
-
 def server_errors() -> dict:
     """500 for a failure the route did not expect."""
     return {status.HTTP_500_INTERNAL_SERVER_ERROR: _error("Unexpected server error")}

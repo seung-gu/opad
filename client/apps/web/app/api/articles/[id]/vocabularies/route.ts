@@ -10,18 +10,13 @@ export const fetchCache = 'force-no-store'
  *
  * GET /api/articles/[id]/vocabularies
  */
-export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
     const articleId = params.id
 
-    // Forward Authorization header from client
-    const authorization = request.headers.get('Authorization')
-
     // Forward request to FastAPI
-    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}/vocabularies`, {
-      authorization,
-    })
+    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}/vocabularies`)
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))

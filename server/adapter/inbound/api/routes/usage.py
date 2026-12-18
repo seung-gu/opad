@@ -13,8 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
 from adapter.inbound.api.error import article_errors, auth_errors, unavailable_errors
 from adapter.inbound.api.models.usage import TokenUsageResponse, TokenUsageSummary
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from port.outbound.repository.article import ArticleRepository
 from port.outbound.repository.token_usage import TokenUsageRepository
 
@@ -25,7 +24,7 @@ router = APIRouter(prefix="/usage", tags=["usage"])
 
 @router.get("/me", response_model=TokenUsageSummary, responses={**auth_errors(), **unavailable_errors()})
 async def get_my_usage(
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
     days: Annotated[int, Query(ge=1, le=365, description="Number of days to look back")] = 30,
 ):
@@ -36,17 +35,17 @@ async def get_my_usage(
 
     Args:
         days: Number of days to look back (default: 30, range: 1-365)
-        current_user: Authenticated user (required)
+        user_id: WorkOS user id of the caller
 
     Returns:
         TokenUsageSummary with total tokens, cost, breakdown by operation, and daily usage
     """
-    summary = repo.get_user_summary(user_id=current_user.id, days=days)
+    summary = repo.get_user_summary(user_id=user_id, days=days)
 
     logger.info(
         "Token usage summary retrieved",
         extra={
-            "userId": current_user.id,
+            "userId": user_id,
             "days": days,
             "totalTokens": summary.get("total_tokens", 0),
             "totalCost": summary.get("total_cost", 0.0),
@@ -63,7 +62,7 @@ async def get_my_usage(
 )
 async def get_article_usage(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
@@ -74,7 +73,7 @@ async def get_article_usage(
 
     Args:
         article_id: Article ID to get usage for
-        current_user: Authenticated user (required)
+        user_id: WorkOS user id of the caller
 
     Returns:
         List of TokenUsageResponse objects sorted by created_at ascending
@@ -84,14 +83,14 @@ async def get_article_usage(
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
 
-    if article.user_id != current_user.id:
+    if article.user_id != user_id:
         raise HTTPException(status_code=403, detail="You don't have permission to access this article's usage")
 
     usage_records = token_usage_repo.get_by_article(article_id)
 
     logger.info(
         "Article token usage retrieved",
-        extra={"userId": current_user.id, "articleId": article_id, "recordCount": len(usage_records)},
+        extra={"userId": user_id, "articleId": article_id, "recordCount": len(usage_records)},
     )
 
     return usage_records

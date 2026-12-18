@@ -13,7 +13,7 @@ export const fetchCache = 'force-no-store'
  * 2. Call FastAPI GET /articles/:id
  * 3. Return article metadata
  */
-export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
     const articleId = params.id
@@ -22,13 +22,8 @@ export async function GET(request: NextRequest, props: { params: Promise<{ id: s
       return NextResponse.json({ error: 'Article ID is required' }, { status: 400 })
     }
 
-    // Get Authorization header from client request
-    const authorization = request.headers.get('authorization')
-
     // Call FastAPI to get article metadata
-    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}`, {
-      authorization,
-    })
+    const response = await fetchFromApi(`${apiBaseUrl}/articles/${articleId}`)
 
     if (!response.ok) {
       if (response.status === 404) {

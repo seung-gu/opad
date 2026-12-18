@@ -11,8 +11,7 @@ from pytest import approx
 
 from adapter.inbound.api.dependencies import get_article_repo, get_token_usage_repo
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.token_usage_repository import FakeTokenUsageRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
@@ -52,14 +51,7 @@ class TestGetMyUsage(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures."""
         self.client = TestClient(app)
-        self.mock_user = UserResponse(
-            id="test-user-123",
-            email="test@example.com",
-            name="Test User",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-            provider="email",
-        )
+        self.user_id = "test-user-123"
 
     def tearDown(self):
         """Clean up dependency overrides."""
@@ -71,14 +63,14 @@ class TestGetMyUsage(unittest.TestCase):
         def mock_auth_fail():
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        app.dependency_overrides[get_current_user_required] = mock_auth_fail
+        app.dependency_overrides[get_current_user_id] = mock_auth_fail
 
         response = self.client.get("/usage/me")
         assert response.status_code == 401
 
     def test_get_my_usage_success(self):
         """Test successful token usage summary retrieval."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         fake_repo = FakeTokenUsageRepository()
         fake_repo.save(
             _make_usage(
@@ -116,7 +108,7 @@ class TestGetMyUsage(unittest.TestCase):
 
     def test_get_my_usage_with_custom_days(self):
         """Test token usage with custom days parameter."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         fake_repo = FakeTokenUsageRepository()
         fake_repo.save(
             _make_usage(
@@ -136,7 +128,7 @@ class TestGetMyUsage(unittest.TestCase):
 
     def test_get_my_usage_validates_days_range(self):
         """Test that days parameter is validated."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         app.dependency_overrides[get_token_usage_repo] = lambda: FakeTokenUsageRepository()
 
         # Test days < 1
@@ -149,7 +141,7 @@ class TestGetMyUsage(unittest.TestCase):
 
     def test_get_my_usage_empty_result(self):
         """Test token usage with no data."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         fake_repo = FakeTokenUsageRepository()
         app.dependency_overrides[get_token_usage_repo] = lambda: fake_repo
 
@@ -169,14 +161,7 @@ class TestGetArticleUsage(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures."""
         self.client = TestClient(app)
-        self.mock_user = UserResponse(
-            id="test-user-123",
-            email="test@example.com",
-            name="Test User",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-            provider="email",
-        )
+        self.user_id = "test-user-123"
         self.article_id = "test-article-123"
         self.repo = FakeArticleRepository()
 
@@ -186,7 +171,7 @@ class TestGetArticleUsage(unittest.TestCase):
 
     def _setup_auth_and_repo(self):
         """Common setup for authenticated requests with fake repos."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         app.dependency_overrides[get_article_repo] = lambda: self.repo
         self.usage_repo = FakeTokenUsageRepository()
         app.dependency_overrides[get_token_usage_repo] = lambda: self.usage_repo
@@ -210,7 +195,7 @@ class TestGetArticleUsage(unittest.TestCase):
         def mock_auth_fail():
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        app.dependency_overrides[get_current_user_required] = mock_auth_fail
+        app.dependency_overrides[get_current_user_id] = mock_auth_fail
 
         response = self.client.get(f"/usage/articles/{self.article_id}")
         assert response.status_code == 401
@@ -294,14 +279,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
         from services.dictionary_service import DictionaryService
 
         self.client = TestClient(app)
-        self.mock_user = UserResponse(
-            id="test-user-123",
-            email="test@example.com",
-            name="Test User",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-            provider="email",
-        )
+        self.user_id = "test-user-123"
         self._get_dictionary_service = get_dictionary_service
         self._dictionary = lambda token_repo: DictionaryService(
             FakeDictionaryAdapter(), FakeLLMAdapter(), token_usage_repo=token_repo
@@ -314,7 +292,7 @@ class TestDictionarySearchTokenUsageIntegration(unittest.TestCase):
 
     def _setup_overrides(self):
         """Set up common dependency overrides."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         app.dependency_overrides[self._get_dictionary_service] = lambda: self._dictionary(self.mock_repo)
 
     @patch("services.dictionary_service.DictionaryService.lookup")

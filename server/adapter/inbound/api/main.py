@@ -2,28 +2,22 @@
 
 import logging
 import os
-import sys
-from contextlib import asynccontextmanager
-from pathlib import Path
+from contextlib import asynccontextmanager, nullcontext
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 # Load environment variables from .env file
-# Must be called before importing modules that read env vars (like auth middleware)
+# Must be called before importing modules that read env vars (like the MongoDB connection)
 load_dotenv()
 
-# Add server to path
-# main.py is at /app/server/adapter/inbound/api/main.py
-# server is at /app/server, so we go up 4 levels
-_src_path = Path(__file__).parents[3]
-sys.path.insert(0, str(_src_path))
-
-from adapter.inbound.api.routes import articles, auth, dictionary, health, jobs, stats, usage, vocabulary
+from adapter.inbound.api.routes import articles, dictionary, health, jobs, stats, usage, vocabulary
+from adapter.inbound.api.security import create_mcp_auth
+from adapter.inbound.mcp.server import create_server
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
-from bootstrap.api import get_nlp, shared_job_queue
+from bootstrap.api import build_publish_service, build_vocabulary_service, get_nlp, shared_job_queue
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -63,8 +57,33 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Failed to preload Stanza pipeline: %s", e)
 
-    yield  # App runs here
+    # Keep the MCP session manager open while the app runs. /mcp exists only with login
+    async with mcp_app.lifespan(app) if mcp_app else nullcontext():
+        yield  # App runs here
 
+
+def create_mcp_app():
+    """The MCP server at /mcp, for MCP clients such as claude.ai. None when login is not set up.
+
+    It is not opened without login (AUTHKIT_DOMAIN): its tools read and write each user's data,
+    and without a token they take the user id from the request's _meta, which the caller writes.
+    WEB_URL, the web's address, is needed for the article links it returns.
+    """
+    auth = create_mcp_auth()
+    if auth is None:
+        logger.info("AUTHKIT_DOMAIN is not set, so /mcp is not opened")
+        return None
+    client = get_mongodb_client()
+    if client is None:
+        raise RuntimeError("MongoDB is unavailable, so /mcp cannot start")
+    db = client[DATABASE_NAME]
+    server = create_server(
+        build_vocabulary_service(db), build_publish_service(db), os.environ["WEB_URL"].rstrip("/"), auth=auth
+    )
+    return server.http_app(path="/mcp")
+
+
+mcp_app = create_mcp_app()
 
 # Create FastAPI app
 app = FastAPI(
@@ -75,7 +94,7 @@ app = FastAPI(
 )
 
 # CORS configuration for cross-origin requests from Next.js
-# When using JWT authentication with Authorization header:
+# The API reads the access token from the Authorization header:
 # - If CORS_ORIGINS="*": allow_credentials must be False (browsers don't support credentials with wildcard)
 # - If CORS_ORIGINS is a specific list: allow_credentials can be True
 # For production, set CORS_ORIGINS env var with comma-separated list of allowed origins
@@ -111,7 +130,6 @@ app.include_router(health.router)
 app.include_router(stats.router)
 app.include_router(dictionary.router)
 app.include_router(vocabulary.router)
-app.include_router(auth.router)
 app.include_router(usage.router)
 
 
@@ -119,6 +137,11 @@ app.include_router(usage.router)
 async def root():
     """Root endpoint."""
     return {"service": SERVICE_NAME, "version": VERSION, "status": "running"}
+
+
+if mcp_app:
+    # Mounted at "/" so its address is /mcp. It takes every path, so routes go above this line
+    app.mount("/", mcp_app)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import { Article, ArticleListResponse, ArticleStatus, formatArticleCount } from 
 import ArticleList from '@/components/ArticleList'
 import SiteHeader from '@/components/SiteHeader'
 import ArticleFilter from '@/components/ArticleFilter'
-import { fetchWithAuth, parseErrorResponse } from '@/lib/api'
+import { parseErrorResponse } from '@opad/libs'
 import ErrorAlert from '@/components/ErrorAlert'
 import { usePagination } from '@/hooks/usePagination'
 
@@ -41,7 +41,7 @@ export default function ArticlesPage() {
       params.set('skip', skip.toString())
       params.set('limit', limit.toString())
 
-      const response = await fetchWithAuth(`/api/articles?${params.toString()}`)
+      const response = await fetch(`/api/articles?${params.toString()}`)
 
       if (!response.ok) {
         const errorMsg = await parseErrorResponse(response, 'Failed to load articles')

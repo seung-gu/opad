@@ -1,7 +1,7 @@
 """MCP server: the tools it lists and what calling them returns.
 
 Connects with the in-memory client (fastmcp.Client), so no server is started. The services are
-the real ones; only the vocabulary repository is a fake.
+the real ones; only the repositories are fakes. Login over /mcp is in test_login.py.
 """
 
 import asyncio
@@ -11,9 +11,12 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from adapter.inbound.mcp.server import create_server
+from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.guide import GUIDE
+from domain.model.language import LANGUAGES
 from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
 
@@ -24,13 +27,18 @@ def _save(service: VocabularyService, user_id: str, lemma: str, level: str, lang
 
 
 @pytest.fixture
-def server():
+def articles():
+    return FakeArticleRepository()
+
+
+@pytest.fixture
+def server(articles):
     service = VocabularyService(FakeVocabularyRepository())
     _save(service, "u1", "Haus", "A1")
     _save(service, "u1", "Wirtschaft", "B2")
     _save(service, "u1", "house", "A1", language="English")
     _save(service, "u2", "Arbeit", "A1")
-    return create_server(service)
+    return create_server(service, PublishService(articles), "https://opad.test")
 
 
 def _call(server, tool: str, arguments: dict, meta: dict | None = None):
@@ -49,17 +57,36 @@ def _tools(server) -> dict:
     return asyncio.run(run())
 
 
-def test_lists_two_read_only_tools(server):
+def test_lists_the_tools_and_only_publish_article_writes(server):
     tools = _tools(server)
 
-    assert set(tools) == {"get_guide", "find_known_words"}
-    assert all(tool.annotations.readOnlyHint for tool in tools.values())
+    assert set(tools) == {"get_guide", "find_known_words", "publish_article"}
+    assert tools["get_guide"].annotations.readOnlyHint
+    assert tools["find_known_words"].annotations.readOnlyHint
+    assert not tools["publish_article"].annotations.readOnlyHint
+    assert not tools["publish_article"].annotations.destructiveHint
 
 
-def test_find_known_words_takes_no_user_id_argument(server):
-    properties = _tools(server)["find_known_words"].inputSchema["properties"]
+def test_no_tool_takes_a_user_id_argument(server):
+    tools = _tools(server)
 
-    assert set(properties) == {"language", "level"}
+    assert set(tools["find_known_words"].inputSchema["properties"]) == {"language", "level"}
+    assert set(tools["publish_article"].inputSchema["properties"]) == {"content", "language", "level", "source"}
+
+
+def test_every_tool_takes_only_the_supported_languages(server, articles):
+    tools = _tools(server)
+
+    for name in ("get_guide", "find_known_words", "publish_article"):
+        assert tools[name].inputSchema["properties"]["language"]["enum"] == list(LANGUAGES)
+    with pytest.raises(ToolError):
+        _call(
+            server,
+            "publish_article",
+            {"content": "# Titel\n\nEin Text.", "language": "Deutsch", "level": "B1"},
+            {"user_id": "u1"},
+        )
+    assert articles.store == {}
 
 
 def test_get_guide_for_each_stage(server):
@@ -72,20 +99,20 @@ def test_get_guide_for_each_stage(server):
     assert review == GUIDE.text("review", "German", "B1")
     assert "Fix grammar errors" in review
     assert "about" not in review
-    find = _call(server, "get_guide", {"stage": "find", "language": "German"})
-    assert find == GUIDE.text("find", "German")
+    find = _call(server, "get_guide", {"stage": "find", "language": "German", "level": "B1"})
+    assert find == GUIDE.text("find", "German", "B1")
     assert "Write search queries in German." in find
 
 
 def test_get_guide_takes_the_length_as_a_number(server):
-    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "length": 300})
+    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "B1", "length": 300})
 
     assert "about 300 words" in guide
 
 
 def test_get_guide_rejects_an_unknown_stage(server):
     with pytest.raises(ToolError):
-        _call(server, "get_guide", {"stage": "translate", "language": "German"})
+        _call(server, "get_guide", {"stage": "translate", "language": "German", "level": "B1"})
 
 
 def test_find_known_words_reads_the_user_from_meta(server):
@@ -95,10 +122,23 @@ def test_find_known_words_reads_the_user_from_meta(server):
     assert words == ["Haus"]
 
 
-def test_find_known_words_without_level_returns_all_levels(server):
-    words = _call(server, "find_known_words", {"language": "German"}, meta={"user_id": "u1"})
+def test_every_tool_needs_a_level_and_says_what_to_do_without_one(server, articles):
+    # Without a level the guide drops its level rules and find_known_words returns every level,
+    # so a caller that does not know it has to ask the learner or judge the text.
+    tools = _tools(server)
+    calls = {
+        "get_guide": {"stage": "rewrite", "language": "German"},
+        "find_known_words": {"language": "German"},
+        "publish_article": {"content": "# Titel\n\nEin Text.", "language": "German"},
+    }
 
-    assert sorted(words) == ["Haus", "Wirtschaft"]
+    for name, arguments in calls.items():
+        schema = tools[name].inputSchema
+        assert "level" in schema["required"]
+        assert "ask them" in schema["properties"]["level"]["description"]
+        with pytest.raises(ToolError):
+            _call(server, name, arguments, meta={"user_id": "u1"})
+    assert articles.store == {}
 
 
 def test_find_known_words_without_meta_is_empty(server):
@@ -108,3 +148,41 @@ def test_find_known_words_without_meta_is_empty(server):
 def test_level_outside_cefr_is_rejected(server):
     with pytest.raises(ToolError):
         _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "Z9"})
+
+
+def test_the_publish_guide_asks_for_a_title_first_and_the_source_as_an_argument(server):
+    guide = _call(server, "get_guide", {"stage": "publish", "language": "German", "level": "B1"})
+
+    assert "Start with the title as a heading" in guide
+    assert "pass it as source" in guide
+
+
+def test_publish_article_saves_it_for_the_caller_and_returns_its_link(server, articles):
+    source = {"title": "Neue Wohnungen", "source_name": "Tagesschau", "source_url": "https://www.tagesschau.de/a"}
+
+    link = _call(
+        server,
+        "publish_article",
+        {"content": "# Titel\n\nEin Text.", "language": "German", "level": "B1", "source": source},
+        meta={"user_id": "u1"},
+    )
+
+    (article,) = articles.store.values()
+    assert link == f"https://opad.test/articles/{article.id}"
+    assert article.user_id == "u1"
+    assert article.inputs.level == "B1"
+    assert article.inputs.start == "publish"
+    # the source goes above the article, as a line of its own
+    assert article.content == "[Tagesschau](https://www.tagesschau.de/a)\n\n# Titel\n\nEin Text."
+
+
+def test_publish_article_breaking_a_rule_is_not_saved_and_says_what_to_fix(server, articles):
+    with pytest.raises(ToolError, match="Not saved. Fix this and publish again: The text uses bold"):
+        _call(
+            server,
+            "publish_article",
+            {"content": "# Titel\n\nEin **fetter** Text.", "language": "German", "level": "B1"},
+            meta={"user_id": "u1"},
+        )
+
+    assert articles.store == {}

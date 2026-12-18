@@ -5,7 +5,6 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { split } from 'sentence-splitter'
 import { SavedWord, WordLookup } from '@opad/libs'
-import { fetchWithAuth } from '@/lib/api'
 
 // Data attribute constants to avoid duplication
 const DATA_ATTR = {
@@ -92,7 +91,7 @@ export default function MarkdownViewer({
   const handleAddVocabularyClick = useCallback(
     async (lookup: WordLookup, word: string, sentence: string, spanId: string) => {
       try {
-        const response = await fetchWithAuth('/api/dictionary/vocabularies', {
+        const response = await fetch('/api/dictionary/vocabularies', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -118,7 +117,7 @@ export default function MarkdownViewer({
   // Helper: Remove the saved word
   const handleRemoveVocabularyClick = useCallback(async (wordId: string) => {
     try {
-      const response = await fetchWithAuth(`/api/dictionary/vocabulary/${wordId}`, {
+      const response = await fetch(`/api/dictionary/vocabulary/${wordId}`, {
         method: 'DELETE',
       })
 
@@ -216,7 +215,7 @@ export default function MarkdownViewer({
     }
 
     try {
-      const response = await fetchWithAuth('/api/dictionary/search', {
+      const response = await fetch('/api/dictionary/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

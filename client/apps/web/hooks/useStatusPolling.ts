@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { fetchWithAuth } from '@/lib/api'
 
 /**
  * Hook for polling job status with automatic interval management.
@@ -81,7 +80,7 @@ export function useStatusPolling({
     if (!jobId) return
 
     try {
-      const response = await fetchWithAuth(`/api/status?job_id=${jobId}`)
+      const response = await fetch(`/api/status?job_id=${jobId}`)
       const data = await response.json()
 
       // Update progress state only if changed

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useAuth } from '@/contexts/AuthContext'
+import { useAuth } from '@workos-inc/authkit-nextjs/components'
 
 const NAV = [
   { label: 'Articles', href: '/articles' },
@@ -14,11 +14,13 @@ const NAV = [
  * Masthead shared by every page.
  *
  * `title` fills the left slot; the home page leaves it out because its hero
- * already carries the name.
+ * already carries the name. The signed-in user is shown by name, or by email
+ * when WorkOS has no name for them.
  */
 export default function SiteHeader({ title }: Readonly<{ title?: string }>) {
   const pathname = usePathname()
-  const { isAuthenticated, user, logout } = useAuth()
+  const { user, signOut } = useAuth()
+  const userName = [user?.firstName, user?.lastName].filter(Boolean).join(' ')
 
   return (
     <header className="border-b-[3px] border-double border-border-card">
@@ -48,21 +50,21 @@ export default function SiteHeader({ title }: Readonly<{ title?: string }>) {
               {item.label}
             </Link>
           ))}
-          {isAuthenticated ? (
+          {user ? (
             <span className="flex items-baseline gap-3 whitespace-nowrap">
-              <span className="text-foreground">{user?.name || user?.email}</span>
+              <span className="text-foreground">{userName || user.email}</span>
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => signOut()}
                 className="text-text-dim transition-colors hover:text-accent"
               >
                 Sign out
               </button>
             </span>
           ) : (
-            <Link href="/login" className="whitespace-nowrap text-accent">
+            <a href="/login" className="whitespace-nowrap text-accent">
               Sign in
-            </Link>
+            </a>
           )}
         </nav>
       </div>

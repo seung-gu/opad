@@ -126,7 +126,7 @@ sequenceDiagram
 | **Web** | **API** | HTTP | Article 생성, Job enqueue, Token usage 조회 |
 | **Web** | **Next.js API** | HTTP | Dictionary API 요청 (프록시), Vocabulary CRUD 요청 (프록시), Dictionary Stats 요청 (프록시) |
 | **Next.js API** | **API** | HTTP | Dictionary API 프록시 요청, Vocabulary CRUD 프록시 요청, Dictionary Stats 프록시 요청 |
-| **API** | **MongoDB** | (via Repository adapters) | 중복 체크, Article metadata 저장/조회 (ArticleRepository), Vocabulary 저장/조회 (VocabularyRepository), Token usage 저장/조회 (TokenUsageRepository), User 인증/조회 (UserRepository) |
+| **API** | **MongoDB** | (via Repository adapters) | 중복 체크, Article metadata 저장/조회 (ArticleRepository), Vocabulary 저장/조회 (VocabularyRepository), Token usage 저장/조회 (TokenUsageRepository) |
 | **API** | **Redis** | `RPUSH` (via JobQueuePort / RedisJobQueueAdapter) | Job을 큐에 추가 |
 | **API** | **Redis** | `SET/GET` (via JobQueuePort / RedisJobQueueAdapter) | Job 상태 저장/조회 |
 | **API** | **Stanza NLP** | Local (via NLPPort / StanzaAdapter) | German lemma extraction (로컬 NLP, ~51ms) |
@@ -137,7 +137,7 @@ sequenceDiagram
 | **Worker** | **CrewAI** | Function Call (via ArticleGeneratorPort / CrewAIArticleGenerator) | Article 생성 |
 | **Worker** | **MongoDB** | (via Repository adapters) | Article content 저장 (ArticleRepository), Token usage 저장 (TokenUsageRepository) |
 
-**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`, `UserRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 서비스별 getter(`get_auth_service()` 등)로 쓰는 서비스 하나만 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
+**참고**: API와 Worker 모두 `JobQueuePort` / `RedisJobQueueAdapter`를 통해 Redis에 접근합니다. Worker는 `ArticleGeneratorPort` / `CrewAIArticleGenerator`를 통해 CrewAI에 접근합니다. 모든 MongoDB 접근은 hexagonal architecture의 Repository 어댑터를 통해 합니다: `ArticleRepository`, `VocabularyRepository` (CRUD + aggregate queries), `TokenUsageRepository`. 외부 서비스 호출도 Port를 통해 합니다: `DictionaryPort` (Free Dictionary API), `LLMPort` (LLM 호출), `NLPPort` (Stanza NLP), `JobQueuePort` (Redis), `ArticleGeneratorPort` (CrewAI). 서비스와 그 어댑터는 composition root인 `bootstrap/api.py`(API)와 `bootstrap/worker.py`(Worker)에서 조립됩니다. API route는 `adapter/inbound/api/dependencies.py`의 서비스별 getter(`get_dictionary_service()` 등)로 쓰는 서비스 하나만 `Depends()` 주입받고, 서비스를 거치지 않는 route는 같은 파일의 repository getter와 `get_job_queue()`를 씁니다. Worker는 `adapter/inbound/worker/main.py`에서 `bootstrap_worker()`를 호출합니다.
 
 ### Redis 데이터 구조
 
@@ -314,7 +314,7 @@ API Service (FastAPI :8001)        Worker Service
     vocabulary.py (CRUD + aggregates)
   Inbound Ports (ABC)
     ArticleSubmissionServicePort / ArticleGenerationServicePort
-    AuthServicePort / DictionaryServicePort / TokenUsageServicePort / VocabularyServicePort
+    DictionaryServicePort / TokenUsageServicePort / VocabularyServicePort
   Service Layer
     ArticleSubmissionService (submit_generation) / ArticleGenerationService (generate_article)
     DictionaryService / TokenUsageService / VocabularyService
@@ -364,10 +364,6 @@ Value object for job queue data, replacing raw dict passing: what the job asks f
 
 The same module defines `JobStatus = Literal["queued", "running", "completed", "failed"]`, the values `JobQueuePort.update_status()` accepts. `JobResponse.status` in the API stays `str`, because it returns whatever Redis holds.
 
-#### User (`domain/model/user.py`)
-
-Standard user entity with `id`, `name`, `email`, authentication fields (`password_hash`, `provider`), and timestamps (`created_at`, `updated_at`, `last_login`).
-
 #### Vocabulary (`domain/model/vocabulary.py`)
 
 Domain models inherit `ValueObject` or `Entity` (`domain/model/base.py`). A value is frozen and equal by its fields; an entity is mutable and equal by its `id`. Both mark defaulted fields required in the response schema, since they are always sent.
@@ -405,7 +401,7 @@ The writing rules, in one list that both tells a writer what to do and checks wh
 - **`Guide`** — The list of rules (`GUIDE`). `text(stage, language, level, length)` builds one stage's guide, leaving out rules whose template needs a value the request lacks. `check(stage, text, article)` runs that stage's checks on text about to replace `article.content`; since the content is still the text before, checks compare against it.
 - **`CheckResult`** — Frozen result of a check: `issues`, `warnings`, and `ok` when there are no issues.
 - Checked by code: an empty article blocks; formatting (bold, italics, backticks) blocks; the length target is the request, or the text before if that is shorter (a short article is not padded): more than 25% over it blocks at rewrite (review only fixes errors and is not held to it), more than 25% under it warns. Words are tokens with a letter or digit, so markdown marks are not counted. Quotes and the vocabulary list are left to the guide sentence.
-- The publish stage holds what every saved article keeps, whoever wrote it: the empty and formatting checks, with no length check. `PublishService` runs it before saving.
+- The publish stage holds what every saved article keeps, whoever wrote it: the empty and formatting checks, with no length check. `PublishService` runs it before saving. Its guide also tells an outside writer (Claude over MCP) to start with a `# ` title and to pass the source as `source` instead of writing it; these two are guide sentences only, so the worker's articles are not held to them.
 - The find stage has guide sentences only (search in the article's language, read two or three candidates, topic before level before length, one subject over a roundup). Whether the picked article was read is checked by `FinderAgent`, and pages under 200 words are refused by `NewsSearchService.fetch_article`.
 
 #### Domain Errors (`domain/model/errors.py`)
@@ -439,7 +435,6 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 |------|------|----------------|---------|
 | `ArticleSubmissionServicePort` | `port/inbound/article_submission.py` | `ArticleSubmissionService(repo, job_queue)` | `submit_generation(inputs, user_id, force=False) -> Article` |
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
-| `AuthServicePort` | `port/inbound/auth.py` | `AuthService(repo)` | `register(email, password, name)`, `authenticate(email, password)` |
 | `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> WordLookup` |
 | `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
@@ -465,7 +460,6 @@ Ports and repositories go into the constructor, so the methods take only request
 | Port | File | Purpose | Key Methods |
 |------|------|---------|-------------|
 | `ArticleRepository` | `port/outbound/repository/article.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
-| `UserRepository` | `port/outbound/repository/user.py` | User CRUD + login tracking. | `create()`, `get_by_email()`, `get_by_id()`, `update_last_login()` |
 | `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Saved words, one per place, + aggregate queries. Cards are not stored. | `save()`, `get()`, `get_at()`, `find()`, `delete()`, `find_lemmas()` |
 | `TokenUsageRepository` | `port/outbound/repository/token_usage.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
 
@@ -484,7 +478,6 @@ All MongoDB adapters follow the same pattern:
 | Adapter | File | Collection | Domain Model |
 |---------|------|------------|-------------|
 | `MongoArticleRepository` | `article_repository.py` | `articles` | `Article` |
-| `MongoUserRepository` | `user_repository.py` | `users` | `User` |
 | `MongoVocabularyRepository` | `vocabulary_repository.py` | `saved_words` | `SavedWord` |
 | `MongoTokenUsageRepository` | `token_usage_repository.py` | `token_usage` | `TokenUsage` |
 
@@ -551,7 +544,6 @@ In-memory adapters for unit testing. No external dependencies required.
 | Adapter | File | Port |
 |---------|------|------|
 | `FakeArticleRepository` | `article_repository.py` | `ArticleRepository` |
-| `FakeUserRepository` | `user_repository.py` | `UserRepository` |
 | `FakeVocabularyRepository` | `vocabulary_repository.py` | `VocabularyRepository` |
 | `FakeTokenUsageRepository` | `token_usage_repository.py` | `TokenUsageRepository` |
 | `FakeDictionaryAdapter` | `dictionary.py` | `DictionaryPort` |
@@ -580,7 +572,6 @@ Each service has its own builder, which takes the database and returns the servi
 
 | Builder | Port | Builds |
 |---------|------|--------|
-| `build_auth_service(db)` | `AuthServicePort` | `AuthService(MongoUserRepository(db))` |
 | `build_dictionary_service(db)` | `DictionaryServicePort` | `DictionaryService(FreeDictionaryAdapter(), LiteLLMAdapter(), nlp=get_nlp(), token_usage_repo=MongoTokenUsageRepository(db))` |
 | `build_article_submission_service(db)` | `ArticleSubmissionServicePort` | `ArticleSubmissionService(MongoArticleRepository(db), shared_job_queue())` |
 | `build_publish_service(db)` | `PublishServicePort` | `PublishService(MongoArticleRepository(db))` |
@@ -593,17 +584,21 @@ Factory functions are injected into route handlers via `Depends()`. A private `_
 
 | Factory | Returns | Used by |
 |---------|---------|---------|
-| `get_auth_service()` | `AuthServicePort` (calls `build_auth_service(_get_db())`) | `auth.py` (register, login) |
 | `get_dictionary_service()` | `DictionaryServicePort` (calls `build_dictionary_service(_get_db())`) | `dictionary.py` (search) |
 | `get_article_submission_service()` | `ArticleSubmissionServicePort` (calls `build_article_submission_service(_get_db())`) | `articles.py` (generate) |
 | `get_publish_service()` | `PublishServicePort` (calls `build_publish_service(_get_db())`) | `articles.py` (publish) |
 | `get_vocabulary_service()` | `VocabularyServicePort` (calls `build_vocabulary_service(_get_db())`) | `vocabulary.py`, `articles.py` (vocabularies) |
 | `get_article_repo()` | `ArticleRepository` (`MongoArticleRepository`) | `articles.py` (list, get, content, vocabularies, delete), `usage.py` |
-| `get_user_repo()` | `UserRepository` (`MongoUserRepository`) | `security.py` (current user lookup) |
 | `get_token_usage_repo()` | `TokenUsageRepository` (`MongoTokenUsageRepository`) | `usage.py` |
 | `get_job_queue()` | `JobQueuePort` (`RedisJobQueueAdapter`) | `jobs.py`, `stats.py`, `health.py` |
 
 The service getters build their service on every request, so a MongoDB outage gives that request a 503 instead of stopping the API. Building the services is cheap because they only hold references; the Mongo client and the Stanza pipeline stay one per process.
+
+#### Authentication (`server/adapter/inbound/api/security.py`)
+
+OPAD keeps no users of its own: a user is a WorkOS AuthKit user. The web signs in through AuthKit and sends the session's access token as `Authorization: Bearer <token>`. `get_current_user_id()` checks it with FastMCP's `JWTVerifier` (signature against `https://api.workos.com/sso/jwks/<WORKOS_CLIENT_ID>`, issuer `https://api.workos.com/user_management/<WORKOS_CLIENT_ID>`, expiry) and returns its `sub`, the WorkOS user id. Routes take it as `user_id`, and articles, saved words and token usage are stored under it. A missing or invalid token is a 401.
+
+MCP clients such as claude.ai sign in through AuthKit too. `create_mcp_auth()` gives FastMCP's `AuthKitProvider` (`AUTHKIT_DOMAIN`, with tokens made out to `BASE_URL/mcp`), and `main.py` mounts the MCP server at `/mcp` with it. A request without a valid token is a 401 whose `WWW-Authenticate` points to the login. The tools take the token's `sub` as the user, so a user is the same on the web and over MCP. Without `AUTHKIT_DOMAIN`, `/mcp` is not opened at all: its tools would take the user id from the request's `_meta`, which the caller writes. The MCP server gets its services once, when the API starts, so with `AUTHKIT_DOMAIN` set the API needs MongoDB at start: if it cannot connect, the API does not start and Railway starts it again. It also needs `WEB_URL`, the web's address that `publish_article` links to: without it the API does not start (`KeyError`).
 
 #### Worker (`server/bootstrap/worker.py`, `server/adapter/inbound/worker/main.py`)
 
@@ -632,7 +627,6 @@ All database entities and external services use hexagonal architecture. Persiste
 | Entity | Port | Production Adapter | Fake Adapter |
 |--------|------|--------------------|--------------|
 | Article | `ArticleRepository` | `MongoArticleRepository` | `FakeArticleRepository` |
-| User | `UserRepository` | `MongoUserRepository` | `FakeUserRepository` |
 | Vocabulary | `VocabularyRepository` | `MongoVocabularyRepository` | `FakeVocabularyRepository` |
 | Token Usage | `TokenUsageRepository` | `MongoTokenUsageRepository` | `FakeTokenUsageRepository` |
 
@@ -647,7 +641,7 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary)`) with two read-only tools, `get_guide(stage, ...)` and `find_known_words`. `find_known_words` goes through `VocabularyServicePort`; `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O. The agents check their answers with `GUIDE.check` for the same reason. `find_known_words` has no user argument; it reads `user_id` from the request's `_meta`, which the caller sets (#257 agents, #181 login). Not wired into a process yet
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, publish, web_url, auth=None)`) with three tools: `get_guide(stage, ...)` and `find_known_words(language, level)`, which only read, and `publish_article(content, language, level, source)`. `find_known_words` goes through `VocabularyServicePort`. `publish_article` calls `PublishServicePort.publish_new`, as `POST /articles` does, and returns the article's link, `<web_url>/articles/<id>`; an article the publish checks reject is not saved, and the tool error lists what to fix. `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O; the agents check their answers with `GUIDE.check` for the same reason. No tool has a user argument: the user is the token's `sub` over `/mcp`, and the `_meta.user_id` an agent sets when it calls in-process without a token. The API mounts it at `/mcp` (see Authentication); the agents are not wired into the worker yet
 - `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI agents: finder and picker (#218), rewriter and reviewer (#257). Each is a `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` the caller writes to the article (the rewriter and reviewer hand in a tool output, `ToolOutput(str)`, for `article.content`). Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
   - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
   - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; the 8-try limit is checked before each model request (`Tool(self.fetch_article, prepare=self._limit)`), when every call of the last response has returned: after 8 tries a run that read none fails, otherwise `_limit` returns `None`, which hides `fetch_article`, so the model picks from what it read. Calls refused for a URL not in the search results do not count. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
@@ -747,14 +741,14 @@ The route handler injects `DictionaryServicePort` via `Depends(get_dictionary_se
 @router.post("/search", response_model=WordLookup)
 async def search_word(
     request: SearchRequest,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     dictionary: Annotated[DictionaryServicePort, Depends(get_dictionary_service)],
 ):
     return await dictionary.lookup(
         word=request.word,
         sentence=request.sentence,
         language=request.language,
-        user_id=current_user.id,
+        user_id=user_id,
         article_id=request.article_id,
     )
 ```
@@ -792,12 +786,12 @@ async def delete_vocabulary_card(...): ...  # every saved word of the card; card
 ```python
 @router.get("/me", response_model=TokenUsageSummary)
 async def get_my_usage(
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
     days: Annotated[int, Query(ge=1, le=365)] = 30,
 ):
     # Get aggregated summary via injected repository
-    summary = repo.get_user_summary(user_id=current_user.id, days=days)
+    summary = repo.get_user_summary(user_id=user_id, days=days)
 
     # Convert to response models
     by_operation = {
@@ -821,7 +815,7 @@ async def get_my_usage(
 @router.get("/articles/{article_id}", response_model=list[TokenUsageResponse])
 async def get_article_usage(
     article_id: str,
-    current_user: Annotated[UserResponse, Depends(get_current_user_required)],
+    user_id: Annotated[str, Depends(get_current_user_id)],
     article_repo: Annotated[ArticleRepository, Depends(get_article_repo)],
     token_usage_repo: Annotated[TokenUsageRepository, Depends(get_token_usage_repo)],
 ):
@@ -829,7 +823,7 @@ async def get_article_usage(
     article = article_repo.get_by_id(article_id)
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
-    if article.user_id != current_user.id:
+    if article.user_id != user_id:
         raise HTTPException(status_code=403, detail="You don't have permission")
 
     # Get all usage records via injected TokenUsageRepository
@@ -1044,7 +1038,7 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 #### 1. Dictionary API - Word Definition
 - **POST /dictionary/search**: Get word definition and lemma using hybrid LLM + Free Dictionary API (entry+sense+subsense selection via X.Y.Z format)
 - **Returns**: `WordLookup`: the whole `word` (all entries with pos, genders, phonetics, forms, senses and subsenses; `origin`), the `index` of the meaning picked for the sentence, `related_words`, `level`
-- **Auth**: Required (JWT) to prevent API abuse
+- **Auth**: Required (WorkOS access token) to prevent API abuse
 
 #### 2. Vocabulary Storage
 - **POST /dictionary/vocabulary**: Save a looked-up word at its place. The request carries the `lookup` from the search response, `article_id`, the `form` clicked, `sentence`, `span_id`. Returns the saved word
@@ -1115,7 +1109,7 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 6. User can access article-specific vocabularies (GET /articles/{id}/vocabularies)
 
 ### Authentication
-All vocabulary endpoints require JWT authentication. Users can only:
+All vocabulary endpoints require a WorkOS access token. Users can only:
 - Add/delete their own vocabulary
 - View their own vocabulary lists
 - Access vocabularies from their own articles
@@ -1297,7 +1291,6 @@ opad/
 │   │       ├── job.py           # JobContext (one article being generated)
 │   │       ├── base.py          # ValueObject, Entity
 │   │       ├── language.py      # Language VO (code, genders, forms, reflexive patterns, strip_reflexive())
-│   │       ├── user.py          # User
 │   │       ├── vocabulary.py    # Word, Entry, Sense, Subsense, Form, Origin, SavedWord, VocabularyCard
 │   │       ├── token_usage.py   # LLMCallResult (Value Object), TokenUsage (Entity)
 │   │       ├── guide.py         # Guide, Rule, CheckResult (writing rules: guide text and checks)
@@ -1307,7 +1300,6 @@ opad/
 │   │   ├── inbound/                    # Service ports (ABC), implemented by services/
 │   │   │   ├── article_generation.py   # ArticleGenerationServicePort
 │   │   │   ├── article_submission.py   # ArticleSubmissionServicePort
-│   │   │   ├── auth.py                 # AuthServicePort
 │   │   │   ├── dictionary.py           # DictionaryServicePort
 │   │   │   ├── news_search.py          # NewsSearchServicePort
 │   │   │   ├── publish.py              # PublishServicePort
@@ -1316,7 +1308,6 @@ opad/
 │   │   └── outbound/
 │   │       ├── repository/
 │   │       │   ├── article.py          # ArticleRepository Protocol
-│   │       │   ├── user.py             # UserRepository Protocol
 │   │       │   ├── vocabulary.py       # VocabularyRepository Protocol (CRUD + aggregate queries)
 │   │       │   └── token_usage.py      # TokenUsageRepository Protocol
 │   │       ├── dictionary.py           # DictionaryPort Protocol (fetch + sense parsing + grammar extraction)
@@ -1336,14 +1327,14 @@ opad/
 │   │   │   │   ├── main.py             # FastAPI 앱 진입점 (lifespan pattern)
 │   │   │   │   ├── dependencies.py     # Depends() factories (service, repository and job queue getters)
 │   │   │   │   ├── error.py            # Error responses the routes raise, written into OpenAPI
-│   │   │   │   ├── models/             # Request/response models: article, vocabulary, user, usage, error
-│   │   │   │   ├── security.py         # JWT auth dependencies
-│   │   │   │   └── routes/             # articles, jobs, health, stats, auth, usage, dictionary, vocabulary
+│   │   │   │   ├── models/             # Request/response models: article, vocabulary, usage, error
+│   │   │   │   ├── security.py         # WorkOS access token check, gives the user id
+│   │   │   │   └── routes/             # articles, jobs, health, stats, usage, dictionary, vocabulary
 │   │   │   ├── worker/                 # Worker 서비스 (Python)
 │   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
 │   │   │   │   └── processor.py        # Job 처리 로직
 │   │   │   ├── mcp/                    # MCP 서버 (fastmcp)
-│   │   │   │   └── server.py           # create_server(vocabulary): get_guide, find_known_words
+│   │   │   │   └── server.py           # create_server(vocabulary, publish, web_url, auth): get_guide, find_known_words, publish_article
 │   │   │   └── agent/                  # pydantic-ai 에이전트 (워커 연결은 #173)
 │   │   │       ├── base.py             # BaseAgent (추상): 생성, run(article), 가이드 확인과 돌려보내기
 │   │   │       ├── finder.py           # FinderAgent: 뉴스 검색 → 후보 읽기 → 기사 하나 고르기 (SourceInfo, 본문)
@@ -1379,8 +1370,8 @@ opad/
 │   │   │   ├── useStatusPolling.ts # Job status polling
 │   │   │   └── useVocabularyDelete.ts # Vocabulary deletion
 │   │   ├── lib/          # Frontend utilities
-│   │   │   ├── api.ts           # fetchWithAuth, parseErrorResponse
-│   │   │   ├── auth.ts          # Auth utilities
+│   │   │   ├── api.ts           # fetchFromApi: API route → FastAPI with the AuthKit access token
+│   │   │   ├── workos.ts        # AuthKit redirect URI, read at run time
 │   │   │   ├── formatters.ts    # Date formatting utilities
 │   │   │   └── styleHelpers.ts  # CEFR color/label helpers
 │   │   ├── types/        # TypeScript type definitions
@@ -1404,7 +1395,6 @@ opad/
 │   │   ├── dictionary_service.py  # Dictionary lookup orchestrator (Step 2 + full LLM fallback)
 │   │   ├── lemma_extraction.py    # Step 1: Lemma extraction (NLP for German, LLM for others)
 │   │   ├── sense_selection.py     # Step 3: Sense selection from dictionary entries via LLM
-│   │   ├── auth_service.py        # Authentication business logic
 │   │   └── token_usage_service.py # Token usage tracking (track_agent_usage)
 │   │
 │   └── utils/            # 공통 유틸리티 (공유)
@@ -1416,8 +1406,8 @@ opad/
 ### 서비스 구분
 | 폴더 | 역할 | 런타임 | 포트 |
 |------|------|--------|------|
-| `server/domain/` | Domain models (Article, JobContext, Language, User, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
-| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, AuthServicePort, DictionaryServicePort, NewsSearchServicePort, PublishServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, UserRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
+| `server/domain/` | Domain models (Article, JobContext, Language, Vocabulary, TokenUsage, CEFRLevel, Errors) | - | - |
+| `server/port/` | Port definitions. `inbound/`: service ports (ArticleSubmissionServicePort, ArticleGenerationServicePort, DictionaryServicePort, NewsSearchServicePort, PublishServicePort, TokenUsageServicePort, VocabularyServicePort). `outbound/`: ArticleRepository, VocabularyRepository, TokenUsageRepository, DictionaryPort, LLMPort, NLPPort, JobQueuePort, ArticleGeneratorPort | - | - |
 | `server/bootstrap/` | Composition roots: `api.py` (`build_*_service`), `worker.py` (`bootstrap_worker`) | - | - |
 | `server/adapter/` | Infrastructure adapters (MongoDB, External APIs, Queue, Crew, Fake) | - | - |
 | `server/services/` | Business logic. Service classes that implement `port/inbound/` (ArticleSubmissionService, ArticleGenerationService, DictionaryService, ...) | - | - |
@@ -1841,15 +1831,16 @@ client/apps/web/
 
 ### Utility Modules
 
-#### API Client (`lib/api.ts`)
-Centralized API client utilities for consistent request handling:
-- `fetchWithAuth()`: Automatic JWT token injection
-- `parseErrorResponse()`: Consistent error message extraction
+#### Sign-in (WorkOS AuthKit)
+The web signs in through AuthKit (`@workos-inc/authkit-nextjs`):
+- `/login` (`app/login/route.ts`) sends the browser to the AuthKit sign-in page (email code, Google). Pages link to it with a plain `<a href="/login">` or `location.assign`, since the answer is a redirect to another site
+- `/callback` (`app/callback/route.ts`) is where AuthKit sends the browser back; `handleAuth()` saves the session in an encrypted cookie
+- `middleware.ts` reads and refreshes the session on every page and `/api/*` call. Pages stay public and decide themselves whether they need a signed-in user
+- `app/layout.tsx` reads the session with `withAuth()` and gives it to `AuthKitProvider`; components use AuthKit's `useAuth()` for the user and `signOut()`
+- Browser code calls the `/api/*` routes with plain `fetch`: the session cookie goes along. A 401 sends the browser to `/login`
 
-**Benefits**:
-- DRY principle: Authentication logic in one place
-- Consistent error handling across all API calls
-- Easy to add global request interceptors
+#### API Client (`lib/api.ts`)
+Server-side only. `fetchFromApi()` forwards a request from an API route to FastAPI with a timeout, and adds the signed-in user's access token from `withAuth()` as `Authorization: Bearer` (nothing when no one is signed in, so FastAPI answers 401). `parseErrorResponse()` comes from `@opad/libs`.
 
 #### Date Formatters (`lib/formatters.ts`)
 Reusable date formatting functions using Intl.DateTimeFormat:

@@ -12,9 +12,8 @@ export const fetchCache = 'force-no-store'
  * - days: Number of days to look back (default: 30, range: 1-365)
  *
  * Flow:
- * 1. Extract Authorization header
- * 2. Call FastAPI GET /usage/me with query params
- * 3. Return usage summary response
+ * 1. Call FastAPI GET /usage/me with query params
+ * 2. Return usage summary response
  */
 export async function GET(request: NextRequest) {
   try {
@@ -29,15 +28,8 @@ export async function GET(request: NextRequest) {
 
     const url = `${apiBaseUrl}/usage/me?${queryParams.toString()}`
 
-    // Get Authorization header from client request
-    const authorization = request.headers.get('authorization')
-
-    if (!authorization) {
-      return NextResponse.json({ error: 'Authorization header required' }, { status: 401 })
-    }
-
     // Call FastAPI to get usage summary
-    const response = await fetchFromApi(url, { authorization })
+    const response = await fetchFromApi(url)
 
     if (!response.ok) {
       if (response.status === 401) {

@@ -3,13 +3,9 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/react'
 import MarkdownViewer from '../MarkdownViewer'
 import { SavedWord, WordLookup } from '@opad/libs'
-import { fetchWithAuth } from '@/lib/api'
 
-vi.mock('@/lib/api', () => ({
-  fetchWithAuth: vi.fn(),
-}))
-
-const fetchMock = vi.mocked(fetchWithAuth)
+const fetchMock = vi.fn<typeof fetch>()
+vi.stubGlobal('fetch', fetchMock)
 
 // The words of the sentence get the span ids vocab-0 (Er), vocab-1 (fängt), vocab-2 (früh), vocab-3 (an)
 const CONTENT = 'Er fängt früh an.'

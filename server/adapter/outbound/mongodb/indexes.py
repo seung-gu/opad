@@ -55,12 +55,10 @@ def ensure_all_indexes(db) -> bool:
     """Ensure indexes for all collections. Called at app startup."""
     from adapter.outbound.mongodb.article_repository import MongoArticleRepository
     from adapter.outbound.mongodb.token_usage_repository import MongoTokenUsageRepository
-    from adapter.outbound.mongodb.user_repository import MongoUserRepository
     from adapter.outbound.mongodb.vocabulary_repository import MongoVocabularyRepository
 
     results = [
         MongoArticleRepository(db).ensure_indexes(),
-        MongoUserRepository(db).ensure_indexes(),
         MongoVocabularyRepository(db).ensure_indexes(),
         MongoTokenUsageRepository(db).ensure_indexes(),
     ]

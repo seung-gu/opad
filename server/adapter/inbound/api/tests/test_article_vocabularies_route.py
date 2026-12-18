@@ -12,8 +12,7 @@ from fastapi.testclient import TestClient
 
 from adapter.inbound.api.dependencies import get_article_repo, get_vocabulary_service
 from adapter.inbound.api.main import app
-from adapter.inbound.api.models.user import UserResponse
-from adapter.inbound.api.security import get_current_user_required
+from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
@@ -27,14 +26,7 @@ class TestGetArticleVocabularies(unittest.TestCase):
     def setUp(self):
         """Set up test client and fixtures."""
         self.client = TestClient(app)
-        self.mock_user = UserResponse(
-            id="test-user-123",
-            email="test@example.com",
-            name="Test User",
-            created_at=datetime.now(timezone.utc),
-            updated_at=datetime.now(timezone.utc),
-            provider="email",
-        )
+        self.user_id = "test-user-123"
         self.article_id = "test-article-123"
         self.repo = FakeArticleRepository()
         self.vocab_repo = FakeVocabularyRepository()
@@ -45,7 +37,7 @@ class TestGetArticleVocabularies(unittest.TestCase):
 
     def _setup_auth_and_repo(self):
         """Common setup for authenticated requests with fake repo."""
-        app.dependency_overrides[get_current_user_required] = lambda: self.mock_user
+        app.dependency_overrides[get_current_user_id] = lambda: self.user_id
         app.dependency_overrides[get_article_repo] = lambda: self.repo
         app.dependency_overrides[get_vocabulary_service] = lambda: VocabularyService(self.vocab_repo)
 
@@ -116,7 +108,7 @@ class TestGetArticleVocabularies(unittest.TestCase):
         def mock_auth_fail():
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        app.dependency_overrides[get_current_user_required] = mock_auth_fail
+        app.dependency_overrides[get_current_user_id] = mock_auth_fail
 
         response = self.client.get(f"/articles/{self.article_id}/vocabularies")
 
