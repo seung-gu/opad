@@ -2,9 +2,7 @@
 
 import logging
 import os
-import sys
 from contextlib import asynccontextmanager, nullcontext
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -13,12 +11,6 @@ from fastapi.middleware.cors import CORSMiddleware
 # Load environment variables from .env file
 # Must be called before importing modules that read env vars (like the MongoDB connection)
 load_dotenv()
-
-# Add server to path
-# main.py is at /app/server/adapter/inbound/api/main.py
-# server is at /app/server, so we go up 4 levels
-_src_path = Path(__file__).parents[3]
-sys.path.insert(0, str(_src_path))
 
 from adapter.inbound.api.routes import articles, dictionary, health, jobs, stats, usage, vocabulary
 from adapter.inbound.api.security import create_mcp_auth
