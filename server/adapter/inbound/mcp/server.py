@@ -29,7 +29,13 @@ WRITES = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": Fal
 # Only the supported names: "Deutsch" or "de" would save an article and words no lookup finds.
 # Type checkers cannot read a Literal built from LANGUAGES; pydantic can, and lists the names.
 Language: TypeAlias = Annotated[Literal[tuple(LANGUAGES)], Field(description="Language of the article")]  # pyright: ignore[reportInvalidTypeForm]
-TargetLevel = Annotated[Level | None, Field(description="CEFR level the article is written for")]
+TargetLevel = Annotated[
+    Level,
+    Field(
+        description="CEFR level the article is written for. If the learner has not said, ask them. "
+        "For an article published as it is, you may judge it from the text."
+    ),
+]
 
 
 def _meta_value(meta: Any, key: str) -> Any:
@@ -72,7 +78,7 @@ def create_server(
             ),
         ],
         language: Language,
-        level: TargetLevel = None,
+        level: TargetLevel,
         length: Annotated[int | str | None, Field(description="Target length in words, e.g. 300")] = None,
     ) -> str:
         """Return the rules for one stage of writing an article, as a list of instructions.
@@ -83,7 +89,7 @@ def create_server(
         return GUIDE.text(stage, language, level, None if length is None else str(length))
 
     @mcp.tool(annotations=READ_ONLY)
-    def find_known_words(language: Language, ctx: Context, level: TargetLevel = None) -> list[str]:
+    def find_known_words(language: Language, ctx: Context, level: TargetLevel) -> list[str]:
         """Return words the learner has already saved, up to one level above the target level.
 
         Prefer these words in the article where they fit naturally. The list is empty when the
@@ -96,7 +102,7 @@ def create_server(
         content: Annotated[str, Field(description="The article in Markdown, starting with # Title")],
         language: Language,
         ctx: Context,
-        level: TargetLevel = None,
+        level: TargetLevel,
         source: Annotated[
             SourceInfo | None, Field(description="Where the article came from; it is put above the article")
         ] = None,

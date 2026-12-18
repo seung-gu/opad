@@ -80,7 +80,12 @@ def test_every_tool_takes_only_the_supported_languages(server, articles):
     for name in ("get_guide", "find_known_words", "publish_article"):
         assert tools[name].inputSchema["properties"]["language"]["enum"] == list(LANGUAGES)
     with pytest.raises(ToolError):
-        _call(server, "publish_article", {"content": "# Titel\n\nEin Text.", "language": "Deutsch"}, {"user_id": "u1"})
+        _call(
+            server,
+            "publish_article",
+            {"content": "# Titel\n\nEin Text.", "language": "Deutsch", "level": "B1"},
+            {"user_id": "u1"},
+        )
     assert articles.store == {}
 
 
@@ -94,20 +99,20 @@ def test_get_guide_for_each_stage(server):
     assert review == GUIDE.text("review", "German", "B1")
     assert "Fix grammar errors" in review
     assert "about" not in review
-    find = _call(server, "get_guide", {"stage": "find", "language": "German"})
-    assert find == GUIDE.text("find", "German")
+    find = _call(server, "get_guide", {"stage": "find", "language": "German", "level": "B1"})
+    assert find == GUIDE.text("find", "German", "B1")
     assert "Write search queries in German." in find
 
 
 def test_get_guide_takes_the_length_as_a_number(server):
-    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "length": 300})
+    guide = _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "B1", "length": 300})
 
     assert "about 300 words" in guide
 
 
 def test_get_guide_rejects_an_unknown_stage(server):
     with pytest.raises(ToolError):
-        _call(server, "get_guide", {"stage": "translate", "language": "German"})
+        _call(server, "get_guide", {"stage": "translate", "language": "German", "level": "B1"})
 
 
 def test_find_known_words_reads_the_user_from_meta(server):
@@ -117,10 +122,23 @@ def test_find_known_words_reads_the_user_from_meta(server):
     assert words == ["Haus"]
 
 
-def test_find_known_words_without_level_returns_all_levels(server):
-    words = _call(server, "find_known_words", {"language": "German"}, meta={"user_id": "u1"})
+def test_every_tool_needs_a_level_and_says_what_to_do_without_one(server, articles):
+    # Without a level the guide drops its level rules and find_known_words returns every level,
+    # so a caller that does not know it has to ask the learner or judge the text.
+    tools = _tools(server)
+    calls = {
+        "get_guide": {"stage": "rewrite", "language": "German"},
+        "find_known_words": {"language": "German"},
+        "publish_article": {"content": "# Titel\n\nEin Text.", "language": "German"},
+    }
 
-    assert sorted(words) == ["Haus", "Wirtschaft"]
+    for name, arguments in calls.items():
+        schema = tools[name].inputSchema
+        assert "level" in schema["required"]
+        assert "ask them" in schema["properties"]["level"]["description"]
+        with pytest.raises(ToolError):
+            _call(server, name, arguments, meta={"user_id": "u1"})
+    assert articles.store == {}
 
 
 def test_find_known_words_without_meta_is_empty(server):
@@ -133,7 +151,7 @@ def test_level_outside_cefr_is_rejected(server):
 
 
 def test_the_publish_guide_asks_for_a_title_first_and_the_source_as_an_argument(server):
-    guide = _call(server, "get_guide", {"stage": "publish", "language": "German"})
+    guide = _call(server, "get_guide", {"stage": "publish", "language": "German", "level": "B1"})
 
     assert "Start with the title as a heading" in guide
     assert "pass it as source" in guide
@@ -163,7 +181,7 @@ def test_publish_article_breaking_a_rule_is_not_saved_and_says_what_to_fix(serve
         _call(
             server,
             "publish_article",
-            {"content": "# Titel\n\nEin **fetter** Text.", "language": "German"},
+            {"content": "# Titel\n\nEin **fetter** Text.", "language": "German", "level": "B1"},
             meta={"user_id": "u1"},
         )
 

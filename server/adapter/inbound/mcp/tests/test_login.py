@@ -60,7 +60,7 @@ def test_the_tools_serve_the_tokens_user_and_ignore_meta():
             async with Client(StreamableHttpTransport(url, auth=token)) as client:
                 # An outside client may write _meta; over /mcp the token decides the user
                 result = await client.call_tool(
-                    "find_known_words", {"language": "German"}, meta={"user_id": "user_01BEN"}
+                    "find_known_words", {"language": "German", "level": "A1"}, meta={"user_id": "user_01BEN"}
                 )
                 return result.data
 
@@ -74,7 +74,7 @@ def test_publish_article_saves_it_for_the_tokens_user():
     async def run():
         async with run_server_async(_server(articles)) as url:
             async with Client(StreamableHttpTransport(url, auth=token)) as client:
-                arguments = {"content": "# Titel\n\nEin Text.", "language": "German"}
+                arguments = {"content": "# Titel\n\nEin Text.", "language": "German", "level": "B1"}
                 await client.call_tool("publish_article", arguments, meta={"user_id": "user_01BEN"})
 
     asyncio.run(run())
