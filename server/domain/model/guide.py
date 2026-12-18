@@ -211,6 +211,15 @@ GUIDE = Guide(
             stages={"rewrite", "review"},
             guide="Do not write a source section or link the original article. It is added afterwards.",
         ),
+        # publish: what an outside writer (Claude over MCP) is told before it hands in an article.
+        # Guide only: the worker's articles pass the same checks and are not held to these.
+        Rule(name="title_first", stages={"publish"}, guide="Start with the title as a heading: # Title."),
+        Rule(
+            name="source_argument",
+            stages={"publish"},
+            guide="Do not write a source section or link the original article in the text. "
+            "If the article comes from somewhere, pass it as source: it is put above the article.",
+        ),
         # find: no code checks. Whether the picked article was read is checked where it is picked
         # (FinderAgent), and articles under 200 words are refused when they are fetched (NewsSearchService).
         Rule(name="query_language", stages={"find"}, guide="Write search queries in {language}."),

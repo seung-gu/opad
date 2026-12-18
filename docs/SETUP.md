@@ -27,6 +27,8 @@ AUTHKIT_DOMAIN=https://<이름>.authkit.app
 # API의 공개 주소. MCP 클라이언트의 토큰은 BASE_URL/mcp 앞으로 발급됨
 # WorkOS 대시보드의 Resource Indicator에 BASE_URL/mcp가 같은 주소로 있어야 함 (CIMD·DCR도 켜기)
 BASE_URL=https://<API 주소>
+# 웹 주소. /mcp의 publish_article이 돌려주는 기사 링크에 씀. AUTHKIT_DOMAIN이 있으면 꼭 넣어야 API가 뜸
+WEB_URL=https://<웹 주소>
 
 # CORS 설정 (선택사항, 기본값: "*")
 # 프로덕션에서는 반드시 명시적 도메인 설정 권장

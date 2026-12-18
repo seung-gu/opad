@@ -17,7 +17,7 @@ from adapter.inbound.api.security import create_mcp_auth
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
-from bootstrap.api import build_vocabulary_service, get_nlp, shared_job_queue
+from bootstrap.api import build_publish_service, build_vocabulary_service, get_nlp, shared_job_queue
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -65,8 +65,9 @@ async def lifespan(app: FastAPI):
 def create_mcp_app():
     """The MCP server at /mcp, for MCP clients such as claude.ai. None when login is not set up.
 
-    It is not opened without login (AUTHKIT_DOMAIN): its tools read each user's saved words,
+    It is not opened without login (AUTHKIT_DOMAIN): its tools read and write each user's data,
     and without a token they take the user id from the request's _meta, which the caller writes.
+    WEB_URL, the web's address, is needed for the article links it returns.
     """
     auth = create_mcp_auth()
     if auth is None:
@@ -75,7 +76,10 @@ def create_mcp_app():
     client = get_mongodb_client()
     if client is None:
         raise RuntimeError("MongoDB is unavailable, so /mcp cannot start")
-    server = create_server(build_vocabulary_service(client[DATABASE_NAME]), auth=auth)
+    db = client[DATABASE_NAME]
+    server = create_server(
+        build_vocabulary_service(db), build_publish_service(db), os.environ["WEB_URL"].rstrip("/"), auth=auth
+    )
     return server.http_app(path="/mcp")
 
 

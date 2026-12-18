@@ -1,4 +1,4 @@
-"""MCP server: the writing guide and known words, for the agents and for outside writers.
+"""MCP server: the writing guide, known words and publishing, for the agents and for outside writers.
 
 Agents in the worker reach the server in-process. MCP clients such as claude.ai reach it at /mcp on
 the API, after signing in through AuthKit.
@@ -7,19 +7,28 @@ The tools call services through their inbound ports, except get_guide: the guide
 code with no I/O, so it calls GUIDE directly.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, TypeAlias
 
 from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AuthProvider
 from fastmcp.server.dependencies import get_access_token
 from pydantic import Field
 
+from domain.model.article import SourceInfo
 from domain.model.cefr import Level
+from domain.model.errors import ArticleRejectedError
 from domain.model.guide import GUIDE, Stage
+from domain.model.language import LANGUAGES
+from port.inbound.publish import PublishServicePort
 from port.inbound.vocabulary import VocabularyServicePort
 
 READ_ONLY = {"readOnlyHint": True}
-Language = Annotated[str, Field(description="Language of the article, e.g. German")]
+# Adds an article each time; changes nothing already saved
+WRITES = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
+# Only the supported names: "Deutsch" or "de" would save an article and words no lookup finds.
+# Type checkers cannot read a Literal built from LANGUAGES; pydantic can, and lists the names.
+Language: TypeAlias = Annotated[Literal[tuple(LANGUAGES)], Field(description="Language of the article")]  # pyright: ignore[reportInvalidTypeForm]
 TargetLevel = Annotated[Level | None, Field(description="CEFR level the article is written for")]
 
 
@@ -43,7 +52,13 @@ def _user_id(ctx: Context) -> str | None:
     return _meta_value(ctx.request_context.meta, "user_id")
 
 
-def create_server(vocabulary: VocabularyServicePort, auth: AuthProvider | None = None) -> FastMCP:
+def create_server(
+    vocabulary: VocabularyServicePort,
+    publish: PublishServicePort,
+    web_url: str,
+    auth: AuthProvider | None = None,
+) -> FastMCP:
+    """web_url is the OPAD web's address, for the link publish_article returns."""
     # auth checks only requests over HTTP (/mcp); agents calling in-process are not checked
     mcp = FastMCP("opad", auth=auth)
 
@@ -75,5 +90,26 @@ def create_server(vocabulary: VocabularyServicePort, auth: AuthProvider | None =
         learner has saved none.
         """
         return vocabulary.find_known_words(_user_id(ctx), language, level)
+
+    @mcp.tool(annotations=WRITES)
+    def publish_article(
+        content: Annotated[str, Field(description="The article in Markdown, starting with # Title")],
+        language: Language,
+        ctx: Context,
+        level: TargetLevel = None,
+        source: Annotated[
+            SourceInfo | None, Field(description="Where the article came from; it is put above the article")
+        ] = None,
+    ) -> str:
+        """Save an article to the learner's OPAD and return its link.
+
+        Call get_guide with stage publish first and keep to it. If the article breaks a rule, it is
+        not saved and the error says what to fix: fix it and call this again.
+        """
+        try:
+            article = publish.publish_new(_user_id(ctx), content, language, source, level)
+        except ArticleRejectedError as e:
+            raise ToolError("Not saved. Fix this and publish again: " + " ".join(e.issues))
+        return f"{web_url}/articles/{article.id}"
 
     return mcp

@@ -13,7 +13,9 @@ from pydantic_ai.messages import RetryPromptPart
 from adapter.inbound.agent.reviewer import ReviewerAgent
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
+from adapter.outbound.fake.article_repository import FakeArticleRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
+from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -43,7 +45,9 @@ def _run(*steps):
         updated_at=NOW,
         content=REWRITTEN,
     )
-    reviewer = ReviewerAgent("test", create_server(VocabularyService(None)))
+    reviewer = ReviewerAgent(
+        "test", create_server(VocabularyService(None), PublishService(FakeArticleRepository()), "")
+    )
     with reviewer.agent.override(model=script.model):
         result = asyncio.run(reviewer.run(article))
     return script, result

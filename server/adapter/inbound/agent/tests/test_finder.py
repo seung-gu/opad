@@ -14,9 +14,11 @@ from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
 from adapter.inbound.agent.finder import FinderAgent
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
+from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.news_source import FakeNewsSource
 from domain.model.article import Article, ArticleInputs, ArticleStatus, SourceInfo
 from services.news_search_service import NewsSearchService
+from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -58,7 +60,7 @@ def _run(source: FakeNewsSource, *steps):
     )
     finder = FinderAgent(
         "test",
-        create_server(VocabularyService(None)),
+        create_server(VocabularyService(None), PublishService(FakeArticleRepository()), ""),
         NewsSearchService(source),
     )
     with finder.agent.override(model=script.model):

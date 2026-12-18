@@ -14,15 +14,17 @@ from fastmcp.server.auth.providers.workos import AuthKitProvider
 from fastmcp.utilities.tests import run_server_async
 
 from adapter.inbound.mcp.server import create_server
+from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
 AUTHKIT = "https://test.authkit.app"
 KEYS = RSAKeyPair.generate()
 
 
-def _server():
+def _server(articles: FakeArticleRepository | None = None):
     vocabulary = VocabularyService(FakeVocabularyRepository())
     for user_id, lemma in (("user_01ANNA", "Haus"), ("user_01BEN", "Arbeit")):
         word = Word(
@@ -37,7 +39,9 @@ def _server():
         base_url="http://127.0.0.1",
         token_verifier=JWTVerifier(public_key=KEYS.public_key, issuer=AUTHKIT),
     )
-    return create_server(vocabulary, auth=auth)
+    return create_server(
+        vocabulary, PublishService(articles or FakeArticleRepository()), "https://opad.test", auth=auth
+    )
 
 
 def test_a_request_without_a_token_is_401():
@@ -61,3 +65,18 @@ def test_the_tools_serve_the_tokens_user_and_ignore_meta():
                 return result.data
 
     assert asyncio.run(run()) == ["Haus"]
+
+
+def test_publish_article_saves_it_for_the_tokens_user():
+    token = KEYS.create_token(subject="user_01ANNA", issuer=AUTHKIT)
+    articles = FakeArticleRepository()
+
+    async def run():
+        async with run_server_async(_server(articles)) as url:
+            async with Client(StreamableHttpTransport(url, auth=token)) as client:
+                arguments = {"content": "# Titel\n\nEin Text.", "language": "German"}
+                await client.call_tool("publish_article", arguments, meta={"user_id": "user_01BEN"})
+
+    asyncio.run(run())
+    (article,) = articles.store.values()
+    assert article.user_id == "user_01ANNA"
