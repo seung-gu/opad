@@ -39,14 +39,6 @@
     Usage: PYTHONPATH=server uv run python scripts/migrate_saved_words.py --dry-run
            PYTHONPATH=server uv run python scripts/migrate_saved_words.py
   ────────────────────────────────────────
-  파일: migrate_users_to_workos.py
-  역할: 사용자를 WorkOS로 옮기기. users의 사용자마다 같은 이메일의 WorkOS 사용자를 찾거나 만들고(이름 그대로, 이메일 미인증),
-    기사·저장한 단어·토큰 사용량의 user_id를 OPAD id에서 WorkOS 사용자 id로 바꿈. users는 읽기만 함.
-    WorkOS 로그인을 쓰는 API를 배포한 직후에 한 번 돌림. 다시 돌려도 같은 WorkOS 사용자를 찾고 바꿀 것이 없음.
-    확인이 끝나면 users 컬렉션과 이 스크립트를 지움. WORKOS_API_KEY, MONGO_URL이 필요함.
-    Usage: PYTHONPATH=server uv run python scripts/migrate_users_to_workos.py --dry-run
-           PYTHONPATH=server uv run python scripts/migrate_users_to_workos.py
-  ────────────────────────────────────────
   요약하면 dictionary 서비스의 각 단계를 독립적으로 검증하는 구조:
   - test_reduced_prompt → 1단계 (lemma 추출)
   - benchmark_entry_selection → 2단계 (entry+sense+subsense 선택, X.Y.Z 포맷)
