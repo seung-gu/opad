@@ -349,7 +349,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
   }
 }
 ```
-`level` and `source` are optional. `title` is 1 to 100 characters. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
+`level` and `source` are optional. `title` is 1 to 300 characters. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
 
 **Response** (201): the saved article, in the `GET /articles/{article_id}` shape.
 
@@ -363,7 +363,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 }
 ```
 
-**Response** (422): `title` is missing, empty or over 100 characters, `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
+**Response** (422): `title` is missing, empty or over 300 characters, `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
 
 **Response** (503): the article could not be saved.
 

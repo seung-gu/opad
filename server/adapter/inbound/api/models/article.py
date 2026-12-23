@@ -40,7 +40,7 @@ class GenerateRequest(BaseModel):
 class PublishRequest(BaseModel):
     """Request model for publishing an article as it is, without generating it."""
 
-    title: str = Field(..., min_length=1, max_length=100, description="The article's title, as plain text")
+    title: str = Field(..., min_length=1, max_length=300, description="The article's title, as plain text")
     content: str = Field(..., min_length=1, max_length=50_000, description="The article in markdown, without its title")
     language: str
     level: Level | None = None

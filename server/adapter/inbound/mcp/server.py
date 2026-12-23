@@ -99,7 +99,7 @@ def create_server(
 
     @mcp.tool(annotations=WRITES)
     def publish_article(
-        title: Annotated[str, Field(min_length=1, max_length=100, description="The article's title, as plain text")],
+        title: Annotated[str, Field(min_length=1, max_length=300, description="The article's title, as plain text")],
         content: Annotated[str, Field(description="The article in Markdown, without its title")],
         language: Language,
         ctx: Context,
