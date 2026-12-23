@@ -2,6 +2,8 @@
  * Date and time formatting utilities.
  */
 
+import type { Article } from '../types/article'
+
 /**
  * Format a date string using Intl.DateTimeFormat.
  *
@@ -84,4 +86,22 @@ export function formatNumber(num: number): string {
 
 export function formatArticleCount(total: number): string {
   return `${total} article${total === 1 ? '' : 's'} found`
+}
+
+/**
+ * Join an article's language, level and word count for display.
+ *
+ * What the article does not have is left out: an article still being generated has no words yet.
+ *
+ * @example
+ * ```typescript
+ * formatArticleMeta(article)
+ * // => "German · B1 · 412 words"
+ * ```
+ */
+export function formatArticleMeta(article: Pick<Article, 'language' | 'level' | 'word_count'>): string {
+  const parts = [article.language]
+  if (article.level) parts.push(article.level)
+  if (article.word_count != null) parts.push(`${article.word_count} words`)
+  return parts.join(' · ')
 }

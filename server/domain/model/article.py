@@ -12,6 +12,11 @@ from domain.model.cefr import Level
 from domain.model.token_usage import LLMCallResult
 
 
+def count_words(text: str) -> int:
+    """Words in the text. Markdown marks (#, *, -) are not words."""
+    return sum(1 for token in text.split() if any(char.isalnum() for char in token))
+
+
 class ArticleStatus(str, Enum):
     """Enumeration of possible article processing statuses."""
 
@@ -72,6 +77,8 @@ class Article(Entity):
 
     content holds the text of the moment: the text the user gave (or nothing), then the news
     article found, the rewrite, and finally the reviewed text the user reads.
+
+    title is empty on an article the crew generated: its title is only written inside content.
     """
 
     inputs: ArticleInputs
@@ -81,6 +88,7 @@ class Article(Entity):
 
     user_id: str | None = None
     job_id: str | None = None
+    title: str | None = None
     content: str | None = None
     source: SourceInfo | None = None
 
@@ -109,21 +117,25 @@ class Article(Entity):
     def has_content(self) -> bool:
         return self.content is not None and len(self.content) > 0
 
+    @property
+    def word_count(self) -> int | None:
+        """Words in content, with the source lines at its top. None until there is content."""
+        return count_words(self.content) if self.has_content else None
+
     def is_owned_by(self, user_id: str) -> bool:
         return self.user_id == user_id
 
     # ── state transitions ─────────────────────────────────
 
-    def set_content(self, content: str, source: SourceInfo | None = None) -> None:
-        """Put in the text the user gave, and where it came from, before it is rewritten."""
+    def set_content(self, content: str, source: SourceInfo | None = None, title: str | None = None) -> None:
+        """Put in the text, where it came from and its title. The article stays unfinished until complete()."""
         self.content = content
         self.source = source
+        self.title = title
 
-    def complete(self, content: str, source: SourceInfo | None = None) -> None:
-        """Mark article as completed with generated content."""
-        self.content = content
+    def complete(self) -> None:
+        """Mark article as completed: its content is the finished text."""
         self.status = ArticleStatus.COMPLETED
-        self.source = source
         self.updated_at = datetime.now(timezone.utc)
 
     def fail(self) -> None:

@@ -7,7 +7,7 @@ import InputForm from '@/components/InputForm'
 import SiteHeader from '@/components/SiteHeader'
 import ErrorAlert from '@/components/ErrorAlert'
 import { useAuth } from '@workos-inc/authkit-nextjs/components'
-import { Article, ArticleListResponse, formatDate } from '@opad/libs'
+import { Article, ArticleListResponse, formatArticleMeta, formatDate } from '@opad/libs'
 
 const STEPS = [
   { verb: 'Search', desc: 'Recent news and stories on the topic you gave.' },
@@ -261,11 +261,11 @@ export default function Home() {
                         className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 py-4"
                       >
                         <span className="font-serif text-[19px] leading-snug text-text-strong transition-colors group-hover:text-accent">
-                          {article.topic || 'Untitled Article'}
+                          {article.title || article.topic || 'Untitled Article'}
                         </span>
                         <span className="shrink-0 text-[12px] text-text-dim">
-                          {article.language} · {article.level} · {article.length} words ·{' '}
-                          {formatDate(article.created_at)}
+                          {formatArticleMeta(article)} · {formatDate(article.created_at)}
+                          {article.start === 'publish' && ' · Uploaded'}
                         </span>
                       </Link>
                     </li>

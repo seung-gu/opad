@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { formatDate, formatDateShort, formatDateTime } from '@opad/libs'
+import { formatArticleMeta, formatDate, formatDateShort, formatDateTime } from '@opad/libs'
 
 describe('formatters', () => {
   describe('formatDate', () => {
@@ -300,6 +300,20 @@ describe('formatters', () => {
       const result = formatDate(specialChars)
 
       expect(typeof result).toBe('string')
+    })
+  })
+
+  describe('formatArticleMeta', () => {
+    it('should join language, level and the counted words', () => {
+      expect(formatArticleMeta({ language: 'German', level: 'B1', word_count: 412 })).toBe(
+        'German · B1 · 412 words',
+      )
+    })
+
+    it('should leave out the words of an article still being generated', () => {
+      expect(formatArticleMeta({ language: 'German', level: 'B1', word_count: null })).toBe(
+        'German · B1',
+      )
     })
   })
 })

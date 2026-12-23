@@ -74,6 +74,17 @@
             "$ref": "#/components/schemas/ArticleStatus",
             "description": "Article status"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
           "topic": {
             "anyOf": [
               {
@@ -96,6 +107,18 @@
             ],
             "description": "User ID for multi-user support",
             "title": "User Id"
+          },
+          "word_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Words in the content; empty until there is content",
+            "title": "Word Count"
           }
         },
         "required": [
@@ -808,7 +831,7 @@
         "description": "Request model for publishing an article as it is, without generating it.",
         "properties": {
           "content": {
-            "description": "The article in markdown, title first",
+            "description": "The article in markdown, without its title",
             "maxLength": 50000,
             "minLength": 1,
             "title": "Content",
@@ -847,9 +870,17 @@
               }
             ],
             "description": "Where the article came from; shown above it"
+          },
+          "title": {
+            "description": "The article's title, as plain text",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
           }
         },
         "required": [
+          "title",
           "content",
           "language"
         ],

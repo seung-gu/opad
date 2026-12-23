@@ -1,6 +1,6 @@
 export type { Article, ArticleStatus, ArticleListResponse, ArticleListFilters, Entry, Origin, SavedWord, Sense, VocabularyCard, WordLookup } from './types/article'
 export type { TokenUsageSummary, TokenUsageRecord, OperationUsage, DailyUsage } from './types/usage'
-export { formatDate, formatDateShort, formatDateTime, formatBytes, formatNumber, formatArticleCount } from './utils/formatters'
+export { formatDate, formatDateShort, formatDateTime, formatBytes, formatNumber, formatArticleCount, formatArticleMeta } from './utils/formatters'
 export { getCefrCategory, getCefrLabel, type CefrCategory } from './utils/cefr'
 export { extractAgentName, formatOperationName, getOperationLabel, formatTokens, formatCost } from './utils/tokenUsage'
 export { parseErrorResponse } from './utils/errorHandling'

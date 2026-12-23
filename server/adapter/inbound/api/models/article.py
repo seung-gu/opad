@@ -12,9 +12,12 @@ class ArticleResponse(BaseModel):
     """Response model for article."""
 
     id: str = Field(..., description="Article ID")
+    # Empty when the article was generated: its title is only written inside the content.
+    title: str | None = None
     language: str
     level: str | None = None
-    # Empty when the article was published as it is (start "publish"), not generated.
+    word_count: int | None = Field(None, description="Words in the content; empty until there is content")
+    # What was asked for. Empty when the article was published as it is (start "publish"), not generated.
     length: str | None = None
     topic: str | None = None
     start: str = Field(..., description="The step the article started at: find, rewrite or publish")
@@ -37,7 +40,8 @@ class GenerateRequest(BaseModel):
 class PublishRequest(BaseModel):
     """Request model for publishing an article as it is, without generating it."""
 
-    content: str = Field(..., min_length=1, max_length=50_000, description="The article in markdown, title first")
+    title: str = Field(..., min_length=1, max_length=100, description="The article's title, as plain text")
+    content: str = Field(..., min_length=1, max_length=50_000, description="The article in markdown, without its title")
     language: str
     level: Level | None = None
     source: SourceInfo | None = Field(None, description="Where the article came from; shown above it")

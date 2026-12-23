@@ -53,8 +53,10 @@ def _build_article_response(article: Article) -> dict:
 
     return {
         "id": article.id,
+        "title": article.title,
         "language": article.inputs.language,
         "level": article.inputs.level,
+        "word_count": article.word_count,
         "length": article.inputs.length,
         "topic": article.inputs.topic,
         "start": article.inputs.start,
@@ -144,7 +146,9 @@ async def publish_article(
 ):
     """Save an article as it is, after the checks every saved article passes. No duplicate check."""
     try:
-        article = publish.publish_new(user_id, request.content, request.language, request.source, request.level)
+        article = publish.publish_new(
+            user_id, request.title, request.content, request.language, request.source, request.level
+        )
     except ArticleRejectedError as e:
         raise HTTPException(status_code=400, detail={"error": "rejected", "issues": e.issues})
     except DomainError as e:
