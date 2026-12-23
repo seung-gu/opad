@@ -873,7 +873,7 @@
           },
           "title": {
             "description": "The article's title, as plain text",
-            "maxLength": 100,
+            "maxLength": 300,
             "minLength": 1,
             "title": "Title",
             "type": "string"
