@@ -13,6 +13,7 @@ class PublishServicePort(ABC):
     def publish_new(
         self,
         user_id: str,
+        title: str,
         content: str,
         language: str,
         source: SourceInfo | None = None,
@@ -24,8 +25,8 @@ class PublishServicePort(ABC):
         """
 
     @abstractmethod
-    def publish(self, article: Article, content: str, source: SourceInfo | None) -> Article:
-        """Check an article that already exists and save it as finished. The worker's publish step calls it.
+    def publish(self, article: Article) -> Article:
+        """Check an article that holds its finished text and save it as finished. The worker's publish step calls it.
 
-        Raises ArticleRejectedError (the article is left as it was) or DomainError (not saved).
+        Raises ArticleRejectedError (nothing saved; its issues say what to fix) or DomainError (not saved).
         """

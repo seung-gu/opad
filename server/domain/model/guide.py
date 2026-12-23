@@ -12,7 +12,7 @@ from collections.abc import Callable
 from string import Formatter
 from typing import Literal
 
-from domain.model.article import Article
+from domain.model.article import Article, count_words
 from domain.model.base import ValueObject
 from domain.model.cefr import Level
 
@@ -64,7 +64,7 @@ class Guide(ValueObject):
         return "\n".join(lines)
 
     def check(self, stage: Stage, text: str, article: Article) -> CheckResult:
-        """Run this stage's checks on text that is about to replace article.content."""
+        """Run this stage's checks on text: a new text for article.content, or at publish, article.content itself."""
         issues, warnings = [], []
         for rule in self.rules:
             if stage in rule.stages and rule.check:
@@ -109,13 +109,14 @@ def _formatting(text: str, article: Article, value: float | None) -> str | None:
     return f"The text uses {', '.join(found)}. Write the body as plain text." if found else None
 
 
-def _words(text: str) -> int:
-    """Words in the text. Markdown marks (#, *, -) are not words."""
-    return sum(1 for token in text.split() if any(char.isalnum() for char in token))
-
-
 def _empty(text: str, article: Article, value: float | None) -> str | None:
-    return "The article is empty. Hand in the whole article." if _words(text) == 0 else None
+    return "The article is empty. Hand in the whole article." if count_words(text) == 0 else None
+
+
+def _title_in_text(text: str, article: Article, value: float | None) -> str | None:
+    if text.lstrip().startswith("# "):
+        return "The text starts with a # heading. Pass the title as title, and use ## for headings in the text."
+    return None
 
 
 def _target(article: Article) -> int | None:
@@ -123,13 +124,13 @@ def _target(article: Article) -> int | None:
     requested = article.inputs.length
     if not (requested and requested.isdecimal()):
         return None
-    before = _words(article.content or "")
+    before = count_words(article.content or "")
     return min(int(requested), before) if before else int(requested)
 
 
 def _too_long(text: str, article: Article, value: float | None) -> str | None:
     target = _target(article)
-    words = _words(text)
+    words = count_words(text)
     if target and words > target * (1 + (value or 0)):
         return f"The text has {words} words, more than the target of about {target}. Shorten it."
     return None
@@ -137,7 +138,7 @@ def _too_long(text: str, article: Article, value: float | None) -> str | None:
 
 def _too_short(text: str, article: Article, value: float | None) -> str | None:
     target = _target(article)
-    words = _words(text)
+    words = count_words(text)
     if target and words < target * (1 - (value or 0)):
         return f"The text has {words} words; the target is about {target}."
     return None
@@ -212,8 +213,14 @@ GUIDE = Guide(
             guide="Do not write a source section or link the original article. It is added afterwards.",
         ),
         # publish: what an outside writer (Claude over MCP) is told before it hands in an article.
-        # Guide only: the worker's articles pass the same checks and are not held to these.
-        Rule(name="title_first", stages={"publish"}, guide="Start with the title as a heading: # Title."),
+        # The checks hold every article that is published; a rule without one is guide only.
+        Rule(
+            name="title_argument",
+            stages={"publish"},
+            guide="Do not write the title in the text. Pass it as title: it is shown above the article. "
+            "Use ## for headings in the text.",
+            check=_title_in_text,
+        ),
         Rule(
             name="source_argument",
             stages={"publish"},

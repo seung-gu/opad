@@ -38,7 +38,7 @@ def _doc(**overrides) -> dict:
 def test_saves_source_as_a_plain_dict():
     repo, collection = _mongo_repo()
     article = Article.create(ArticleInputs(language="German", level="B1"), "u1")
-    article.complete("Der Text.", SourceInfo(**SOURCE))
+    article.set_content("Der Text.", SourceInfo(**SOURCE))
 
     assert repo.save(article)
 

@@ -406,6 +406,8 @@ export interface components {
             start: string;
             /** @description Article status */
             status: components["schemas"]["ArticleStatus"];
+            /** Title */
+            title?: string | null;
             /** Topic */
             topic?: string | null;
             /**
@@ -413,6 +415,11 @@ export interface components {
              * @description User ID for multi-user support
              */
             user_id?: string | null;
+            /**
+             * Word Count
+             * @description Words in the content; empty until there is content
+             */
+            word_count?: number | null;
         };
         /**
          * ArticleStatus
@@ -782,7 +789,7 @@ export interface components {
         PublishRequest: {
             /**
              * Content
-             * @description The article in markdown, title first
+             * @description The article in markdown, without its title
              */
             content: string;
             /** Language */
@@ -791,6 +798,11 @@ export interface components {
             level?: ("A1" | "A2" | "B1" | "B2" | "C1" | "C2") | null;
             /** @description Where the article came from; shown above it */
             source?: components["schemas"]["SourceInfo"] | null;
+            /**
+             * Title
+             * @description The article's title, as plain text
+             */
+            title: string;
         };
         /**
          * SavedWordResponse

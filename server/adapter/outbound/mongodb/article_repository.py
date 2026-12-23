@@ -65,6 +65,7 @@ class MongoArticleRepository:
             updated_at=doc["updated_at"],
             user_id=doc.get("user_id"),
             job_id=doc.get("job_id"),
+            title=doc.get("title"),
             content=doc.get("content"),
             source=source,
         )
@@ -80,6 +81,7 @@ class MongoArticleRepository:
                 "updated_at": article.updated_at,
                 "user_id": article.user_id,
                 "job_id": article.job_id,
+                "title": article.title,
                 "content": article.content,
                 "source": article.source.model_dump() if article.source else None,
             }

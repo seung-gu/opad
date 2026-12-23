@@ -99,7 +99,8 @@ def create_server(
 
     @mcp.tool(annotations=WRITES)
     def publish_article(
-        content: Annotated[str, Field(description="The article in Markdown, starting with # Title")],
+        title: Annotated[str, Field(min_length=1, max_length=100, description="The article's title, as plain text")],
+        content: Annotated[str, Field(description="The article in Markdown, without its title")],
         language: Language,
         ctx: Context,
         level: TargetLevel,
@@ -113,7 +114,7 @@ def create_server(
         not saved and the error says what to fix: fix it and call this again.
         """
         try:
-            article = publish.publish_new(_user_id(ctx), content, language, source, level)
+            article = publish.publish_new(_user_id(ctx), title, content, language, source, level)
         except ArticleRejectedError as e:
             raise ToolError("Not saved. Fix this and publish again: " + " ".join(e.issues))
         return f"{web_url}/articles/{article.id}"

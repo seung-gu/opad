@@ -299,7 +299,7 @@ The web signs in through WorkOS AuthKit and sends the session's access token as 
 - Tools, all for the signed-in user. `language` is a supported language name (`LANGUAGES`: German, English, French, Spanish, Italian, Korean); any other value is refused before the tool runs. `level` (A1-C2) is required in every tool; its description tells the client to ask the learner when it does not know the level, or to judge it from the text when it publishes an article as it is:
   - `get_guide(stage, language, level, length?)` - the writing rules for one stage (`find`, `rewrite`, `review`, `publish`)
   - `find_known_words(language, level)` - the user's saved words, up to one level above `level`
-  - `publish_article(content, language, level, source?)` - saves an article for the user, as `POST /articles` does, and returns its link `<WEB_URL>/articles/<id>`. `content` is Markdown starting with `# Title`; `source` (a `SourceInfo`) is put above the article. An article the publish checks reject is not saved: the tool error starts with `Not saved. Fix this and publish again:` and lists what to fix
+  - `publish_article(title, content, language, level, source?)` - saves an article for the user, as `POST /articles` does, and returns its link `<WEB_URL>/articles/<id>`. `title` is plain text and `content` is Markdown without the title; `source` (a `SourceInfo`) is put above the article. An article the publish checks reject is not saved: the tool error starts with `Not saved. Fix this and publish again:` and lists what to fix
 
 #### Usage
 
@@ -329,14 +329,15 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 
 #### POST /articles
 
-**Description**: Save an article as it is, without generating it. Delegates to `publish.publish_new(user_id, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
+**Description**: Save an article as it is, without generating it. Delegates to `publish.publish_new(user_id, title, content, language, source, level)` (`PublishService`), which checks the text with `GUIDE.check("publish", ...)` (not empty; no bold, italics or backticks; does not start with a `# ` heading, since the title is its own field), puts the source line (`SourceInfo.credit()`) above it when `source` is given, and saves it as `completed` with `start="publish"`. No duplicate check. `length` and `topic` stay empty.
 
 **Auth**: Required (WorkOS access token)
 
 **Request**:
 ```json
 {
-  "content": "# Title\n\nThe article in markdown.",
+  "title": "string",
+  "content": "The article in markdown, without its title.",
   "language": "string",
   "level": "A1|A2|B1|B2|C1|C2|null",
   "source": {
@@ -348,7 +349,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
   }
 }
 ```
-`level` and `source` are optional. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
+`level` and `source` are optional. `title` is 1 to 100 characters. `content` is 1 to 50,000 characters; a given `source` needs a `source_name`.
 
 **Response** (201): the saved article, in the `GET /articles/{article_id}` shape.
 
@@ -362,7 +363,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 }
 ```
 
-**Response** (422): `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
+**Response** (422): `title` is missing, empty or over 100 characters, `content` is empty or over 50,000 characters, `source.source_name` is empty, or `level` is not one of A1, A2, B1, B2, C1, C2.
 
 **Response** (503): the article could not be saved.
 
@@ -435,8 +436,10 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
   "articles": [
     {
       "id": "uuid",
+      "title": "string|null",
       "language": "string",
       "level": "A1|A2|B1|B2|C1|C2|null",
+      "word_count": "integer|null",
       "length": "string|null",
       "topic": "string|null",
       "start": "find|rewrite|publish",
@@ -470,8 +473,10 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 ```json
 {
   "id": "uuid",
+  "title": "string|null",
   "language": "string",
   "level": "A1|A2|B1|B2|C1|C2|null",
+  "word_count": "integer|null",
   "length": "string|null",
   "topic": "string|null",
   "start": "find|rewrite|publish",
@@ -487,6 +492,9 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
   }
 }
 ```
+- `title`: the title the article was published with. `null` for a generated article, whose title is only written inside its content
+- `word_count`: words in the content, counted when it is read. `null` until there is content
+- `length`, `topic`: what was asked for. `null` for a published article
 
 ---
 
@@ -1560,13 +1568,14 @@ class ArticleSubmissionService(ArticleSubmissionServicePort):
 class PublishService(PublishServicePort):
     def __init__(self, repo: ArticleRepository): ...
 
-    def publish_new(self, user_id, content, language, source=None, level=None) -> Article:
+    def publish_new(self, user_id, title, content, language, source=None, level=None) -> Article:
         """An article written outside generation (POST /articles). Saved with start="publish"."""
 
-    def publish(self, article, content, source) -> Article:
-        """An article that already exists, such as the one the worker made. publish_new calls it too."""
+    def publish(self, article) -> Article:
+        """An article that already exists and holds its finished text (set_content), such as the one the
+        worker made. publish_new calls it too."""
 ```
-Both raise `ArticleRejectedError` (with `issues`; nothing saved) when `GUIDE.check("publish", content, article)` finds an issue, and `DomainError` when the save fails.
+Both raise `ArticleRejectedError` (with `issues`; nothing saved) when `GUIDE.check("publish", article.content, article)` finds an issue, and `DomainError` when the save fails.
 
 ### ArticleGenerationService (Worker-side)
 
@@ -1582,7 +1591,8 @@ class ArticleGenerationService(ArticleGenerationServicePort):
         """Generate article content and save to repository."""
         vocab_list = self.vocabulary.find_known_words(user_id, inputs.language, inputs.level)
         result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
-        article.complete(content=result.content, source=result.source)
+        article.set_content(result.content, result.source)
+        article.complete()
         self.repo.save(article)
         self.token_usage.track_agent_usage(result.agent_usage, user_id, article.id, job_id or "")
         return True
@@ -1636,7 +1646,7 @@ if user_id and self.token_usage and result.agent_usage:
 |---------|-----------|---------|-------|
 | Job progress | `JobProgressListener` | Redis (via `JobQueuePort`) | Per-task (4 tasks) |
 | Token usage | `TokenUsageService.track_agent_usage()` | MongoDB (via `TokenUsageRepository`) | Per-agent |
-| Article content | `article.complete()` + `repo.save()` | MongoDB (via `ArticleRepository`) | Per-article |
+| Article content | `article.set_content()` + `article.complete()` + `repo.save()` | MongoDB (via `ArticleRepository`) | Per-article |
 
 ---
 
@@ -2152,6 +2162,25 @@ import { formatDateTime } from '@/lib/formatters'
 
 formatDateTime('2024-01-29T12:30:00Z')
 // => "Jan 29, 2024, 12:30 PM"
+```
+
+---
+
+#### formatArticleMeta()
+
+Join an article's language, level and word count for display. What the article does not have is left out.
+
+**Parameters**:
+- `article` (`Pick<Article, 'language' | 'level' | 'word_count'>`): the article
+
+**Returns**: The parts joined with ` · `
+
+**Usage**:
+```typescript
+import { formatArticleMeta } from '@opad/libs'
+
+formatArticleMeta(article)
+// => "German · B1 · 412 words"
 ```
 
 ---

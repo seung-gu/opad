@@ -71,7 +71,13 @@ def test_no_tool_takes_a_user_id_argument(server):
     tools = _tools(server)
 
     assert set(tools["find_known_words"].inputSchema["properties"]) == {"language", "level"}
-    assert set(tools["publish_article"].inputSchema["properties"]) == {"content", "language", "level", "source"}
+    assert set(tools["publish_article"].inputSchema["properties"]) == {
+        "title",
+        "content",
+        "language",
+        "level",
+        "source",
+    }
 
 
 def test_every_tool_takes_only_the_supported_languages(server, articles):
@@ -83,7 +89,7 @@ def test_every_tool_takes_only_the_supported_languages(server, articles):
         _call(
             server,
             "publish_article",
-            {"content": "# Titel\n\nEin Text.", "language": "Deutsch", "level": "B1"},
+            {"title": "Titel", "content": "Ein Text.", "language": "Deutsch", "level": "B1"},
             {"user_id": "u1"},
         )
     assert articles.store == {}
@@ -129,7 +135,7 @@ def test_every_tool_needs_a_level_and_says_what_to_do_without_one(server, articl
     calls = {
         "get_guide": {"stage": "rewrite", "language": "German"},
         "find_known_words": {"language": "German"},
-        "publish_article": {"content": "# Titel\n\nEin Text.", "language": "German"},
+        "publish_article": {"title": "Titel", "content": "Ein Text.", "language": "German"},
     }
 
     for name, arguments in calls.items():
@@ -150,10 +156,10 @@ def test_level_outside_cefr_is_rejected(server):
         _call(server, "get_guide", {"stage": "rewrite", "language": "German", "level": "Z9"})
 
 
-def test_the_publish_guide_asks_for_a_title_first_and_the_source_as_an_argument(server):
+def test_the_publish_guide_asks_for_the_title_and_the_source_as_arguments(server):
     guide = _call(server, "get_guide", {"stage": "publish", "language": "German", "level": "B1"})
 
-    assert "Start with the title as a heading" in guide
+    assert "Pass it as title" in guide
     assert "pass it as source" in guide
 
 
@@ -163,7 +169,7 @@ def test_publish_article_saves_it_for_the_caller_and_returns_its_link(server, ar
     link = _call(
         server,
         "publish_article",
-        {"content": "# Titel\n\nEin Text.", "language": "German", "level": "B1", "source": source},
+        {"title": "Titel", "content": "Ein Text.", "language": "German", "level": "B1", "source": source},
         meta={"user_id": "u1"},
     )
 
@@ -172,8 +178,25 @@ def test_publish_article_saves_it_for_the_caller_and_returns_its_link(server, ar
     assert article.user_id == "u1"
     assert article.inputs.level == "B1"
     assert article.inputs.start == "publish"
+    assert article.title == "Titel"
     # the source goes above the article, as a line of its own
-    assert article.content == "[Tagesschau](https://www.tagesschau.de/a)\n\n# Titel\n\nEin Text."
+    assert article.content == "[Tagesschau](https://www.tagesschau.de/a)\n\nEin Text."
+
+
+def test_publish_article_needs_a_title_and_a_text_without_it(server, articles):
+    text = {"content": "Ein Text.", "language": "German", "level": "B1"}
+
+    for arguments in (text, {**text, "title": ""}):
+        with pytest.raises(ToolError):
+            _call(server, "publish_article", arguments, meta={"user_id": "u1"})
+    with pytest.raises(ToolError, match="Pass the title as title"):
+        _call(
+            server,
+            "publish_article",
+            {**text, "title": "Titel", "content": "# Titel\n\nEin Text."},
+            meta={"user_id": "u1"},
+        )
+    assert articles.store == {}
 
 
 def test_publish_article_breaking_a_rule_is_not_saved_and_says_what_to_fix(server, articles):
@@ -181,7 +204,7 @@ def test_publish_article_breaking_a_rule_is_not_saved_and_says_what_to_fix(serve
         _call(
             server,
             "publish_article",
-            {"content": "# Titel\n\nEin **fetter** Text.", "language": "German", "level": "B1"},
+            {"title": "Titel", "content": "Ein **fetter** Text.", "language": "German", "level": "B1"},
             meta={"user_id": "u1"},
         )
 

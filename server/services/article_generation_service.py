@@ -47,7 +47,8 @@ class ArticleGenerationService(ArticleGenerationServicePort):
         result = self.generator.generate(inputs, vocab_list, job_id=job_id or "", article_id=article.id)
 
         # 3. Update article domain object
-        article.complete(content=result.content, source=result.source)
+        article.set_content(result.content, result.source)
+        article.complete()
 
         # 4. Save to repository
         if not self.repo.save(article):

@@ -19,10 +19,10 @@ def test_create_find_keeps_today_behaviour():
     assert article.status is ArticleStatus.RUNNING
 
 
-def test_set_content_puts_in_the_given_text_and_source():
+def test_set_content_puts_in_the_given_text_source_and_title():
     article = Article.create(ArticleInputs(language="German", level="B1", start="rewrite"), "u1")
 
-    article.set_content(TEXT, SOURCE)
+    article.set_content(TEXT, SOURCE, "Titel")
 
-    assert (article.content, article.source) == (TEXT, SOURCE)
+    assert (article.content, article.source, article.title) == (TEXT, SOURCE, "Titel")
     assert article.status is ArticleStatus.RUNNING

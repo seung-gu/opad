@@ -74,7 +74,7 @@ def test_publish_article_saves_it_for_the_tokens_user():
     async def run():
         async with run_server_async(_server(articles)) as url:
             async with Client(StreamableHttpTransport(url, auth=token)) as client:
-                arguments = {"content": "# Titel\n\nEin Text.", "language": "German", "level": "B1"}
+                arguments = {"title": "Titel", "content": "Ein Text.", "language": "German", "level": "B1"}
                 await client.call_tool("publish_article", arguments, meta={"user_id": "user_01BEN"})
 
     asyncio.run(run())
