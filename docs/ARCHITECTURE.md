@@ -107,7 +107,7 @@ sequenceDiagram
     Worker->>CrewAI: generator.generate() via ArticleGeneratorPort
     CrewAI-->>Worker: GenerationResult (domain DTO)
 
-    Worker->>Worker: article.complete(content, source)
+    Worker->>Worker: article.set_content(content, source), article.complete()
     Worker->>MongoDB: repo.save(article)
     Worker->>Redis: job_queue.update_status(completed)
 ```
@@ -349,9 +349,9 @@ Domain models have no database dependencies. Most are plain Python dataclasses; 
 
 #### Article (`domain/model/article.py`)
 
-Rich Domain Model with factory (`create()`), state transitions (`complete()`, `fail()`, `delete()`), and query methods (`is_deleted`, `has_content`, `is_owned_by()`).
+Rich Domain Model with factory (`create()`), `set_content()` (text, source, title), state transitions (`complete()`, `fail()`, `delete()`), and query methods (`is_deleted`, `has_content`, `word_count`, `is_owned_by()`).
 
-- **`Article`** — Mutable entity (pydantic `BaseModel`) representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`. `content` is one slot for the text of the moment: the text the user gave (or nothing), then the news article found, the rewrite, and the reviewed text the user reads. Earlier texts are not kept.
+- **`Article`** — Mutable entity (pydantic `BaseModel`) representing an article's full lifecycle. `create()` factory generates UUIDs and sets initial `RUNNING` status. State transitions encapsulate business rules and update `updated_at`. `content` is one slot for the text of the moment: the text the user gave (or nothing), then the news article found, the rewrite, and the reviewed text the user reads. Earlier texts are not kept. `title` is given when an article is published and is not repeated in `content`; an article the crew generated has none, since its title is only written inside `content`. `word_count` counts the words of `content` each time and is not stored.
 - **`ArticleStatus`** — Enum (`RUNNING`, `COMPLETED`, `FAILED`, `DELETED`). Extends `str` for JSON serialization.
 - **`ArticleInputs`** — Frozen value object holding generation parameters (`language`, `level`, `length`, `topic`, `start`). `start` is the step the article starts at (`find`, `rewrite` or `publish`), `find` by default. Only `language` is required, since an article that starts at `rewrite` or `publish` has no topic.
 - **`SourceInfo`** — Frozen value object (pydantic `BaseModel`) for where an article came from. `credit()` builds the line put above a published article, e.g. `[SWR](https://...) · 25. November 2026 · Anna Weber`, leaving out what is not known.
@@ -436,7 +436,7 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 | `ArticleSubmissionServicePort` | `port/inbound/article_submission.py` | `ArticleSubmissionService(repo, job_queue)` | `submit_generation(inputs, user_id, force=False) -> Article` |
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
 | `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> WordLookup` |
-| `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, content, language, source=None, level=None) -> Article`, `publish(article, content, source) -> Article` |
+| `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, title, content, language, source=None, level=None) -> Article`, `publish(article) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
 | `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> SavedWord`, `find_words(user_id, article_id)`, `find_cards(user_id, language=None, unit="entry", skip=0, limit=100)`, `delete_word(user_id, word_id)`, `delete_card(user_id, card_id, unit="entry")`, `find_known_words(user_id, language, level) -> list[str]` |
@@ -641,7 +641,7 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, publish, web_url, auth=None)`) with three tools: `get_guide(stage, ...)` and `find_known_words(language, level)`, which only read, and `publish_article(content, language, level, source)`. `find_known_words` goes through `VocabularyServicePort`. `publish_article` calls `PublishServicePort.publish_new`, as `POST /articles` does, and returns the article's link, `<web_url>/articles/<id>`; an article the publish checks reject is not saved, and the tool error lists what to fix. `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O; the agents check their answers with `GUIDE.check` for the same reason. No tool has a user argument: the user is the token's `sub` over `/mcp`, and the `_meta.user_id` an agent sets when it calls in-process without a token. The API mounts it at `/mcp` (see Authentication); the agents are not wired into the worker yet
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, publish, web_url, auth=None)`) with three tools: `get_guide(stage, ...)` and `find_known_words(language, level)`, which only read, and `publish_article(title, content, language, level, source)`. `find_known_words` goes through `VocabularyServicePort`. `publish_article` calls `PublishServicePort.publish_new`, as `POST /articles` does, and returns the article's link, `<web_url>/articles/<id>`; an article the publish checks reject is not saved, and the tool error lists what to fix. `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O; the agents check their answers with `GUIDE.check` for the same reason. No tool has a user argument: the user is the token's `sub` over `/mcp`, and the `_meta.user_id` an agent sets when it calls in-process without a token. The API mounts it at `/mcp` (see Authentication); the agents are not wired into the worker yet
 - `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI agents: finder and picker (#218), rewriter and reviewer (#257). Each is a `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` the caller writes to the article (the rewriter and reviewer hand in a tool output, `ToolOutput(str)`, for `article.content`). Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
   - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
   - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; the 8-try limit is checked before each model request (`Tool(self.fetch_article, prepare=self._limit)`), when every call of the last response has returned: after 8 tries a run that read none fails, otherwise `_limit` returns `None`, which hides `fetch_article`, so the model picks from what it read. Calls refused for a URL not in the search results do not count. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
@@ -653,7 +653,7 @@ All database entities and external services use hexagonal architecture. Persiste
 - `adapter/outbound/crew/progress_listener.py`: CrewAI event listener for real-time job progress tracking via `JobQueuePort`
 - `bootstrap/api.py`, `bootstrap/worker.py`: Composition roots that build the services with real adapters (see [Composition Root](#composition-root-dependency-injection))
 - `services/article_submission_service.py`: `ArticleSubmissionService` (API-side: `submit_generation()` -- duplicate check, create, enqueue)
-- `services/publish_service.py`: `PublishService` -- checks an article with `GUIDE.check("publish", ...)`, puts the source line above it and saves it as completed. `publish_new()` for an article written outside generation (`POST /articles`, later MCP), `publish()` for an article that already exists (the worker's last step). A rejected article is not saved (`ArticleRejectedError`). No LLM call
+- `services/publish_service.py`: `PublishService` -- checks an article with `GUIDE.check("publish", ...)`, puts the source line above it and saves it as completed with its title. `publish_new()` for an article written outside generation (`POST /articles`, later MCP), `publish(article)` for an article that already exists and holds its finished text (the worker's last step). A rejected article is not saved (`ArticleRejectedError`). No LLM call
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
 - `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
@@ -877,7 +877,7 @@ sequenceDiagram
     CrewAI->>LLM: Multiple API calls (agents execute)
     LLM-->>CrewAI: Responses (usage tracked internally)
     CrewAI-->>Worker: GenerationResult (domain DTO)
-    Worker->>Worker: article.complete(content, source)
+    Worker->>Worker: article.set_content(content, source), article.complete()
     Worker->>MongoDB: repo.save(article)
     Worker->>Worker: track_agent_usage() + TokenUsage.from_llm_result()
     Worker->>MongoDB: token_usage_repo.save() (per agent)
@@ -925,7 +925,7 @@ Worker main.py
                             │             └── run_crew(inputs) -> CrewResult -> GenerationResult
                             │                   └── get_agent_usage() -> list[tuple[str, LLMCallResult]]
                             │                         (cost calculated via litellm.cost_per_token())
-                            ├── 3. article.complete(content, source)
+                            ├── 3. article.set_content(content, source), article.complete()
                             ├── 4. repo.save(article) via ArticleRepository
                             └── 5. token_usage.track_agent_usage(agent_usage, ...) via TokenUsageServicePort -> TokenUsageRepository
                                     └── TokenUsage.from_llm_result() per agent (domain factory)
@@ -1265,7 +1265,8 @@ The worker processes the CrewAI result and extracts the reviewed article. It use
 
 ```python
 # Save via ArticleGenerationService (domain model pattern)
-article.complete(content=result.content, source=result.source)
+article.set_content(result.content, result.source)
+article.complete()
 if not repo.save(article):
     logger.error("Failed to save article", extra={"articleId": article.id})
     return False
@@ -1847,6 +1848,8 @@ Reusable date formatting functions using Intl.DateTimeFormat:
 - `formatDate()`: Customizable date formatting
 - `formatDateShort()`: Short date format
 - `formatDateTime()`: Date with time
+
+`formatArticleMeta()` in the same file joins an article's language, level and word count (`German · B1 · 412 words`). The home list, `ArticleCard` and the article page all use it.
 
 **Benefits**:
 - Consistent date display across UI

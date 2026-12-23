@@ -17,11 +17,12 @@ from adapter.inbound.api.main import app
 from adapter.inbound.api.security import get_current_user_id
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.job_queue import FakeJobQueueAdapter
+from domain.model.article import Article, ArticleInputs
 from services.article_submission_service import ArticleSubmissionService
 from services.publish_service import PublishService
 
 GENERATE = {"language": "German", "level": "A2", "length": "150", "topic": "Fahrrad"}
-PUBLISH = {"content": "# Titel\n\nEin einfacher Text.", "language": "German"}
+PUBLISH = {"title": "Titel", "content": "Ein einfacher Text.", "language": "German"}
 
 
 class ServiceRouteTestCase(unittest.TestCase):
@@ -92,6 +93,9 @@ class TestPublishRoute(ServiceRouteTestCase):
         self.assertEqual(body["start"], "publish")
         self.assertEqual(body["status"], "completed")
         self.assertEqual(body["level"], "B1")
+        self.assertEqual(body["title"], "Titel")
+        # counted in what is saved: the source line and the text
+        self.assertEqual(body["word_count"], 4)
         article = self.articles.get_by_id(body["id"])
         self.assertEqual(article.user_id, "user-1")
         self.assertEqual(article.content, "SWR\n\n" + PUBLISH["content"])
@@ -105,8 +109,14 @@ class TestPublishRoute(ServiceRouteTestCase):
         self.assertEqual(len(detail["issues"]), 1)
         self.assertEqual(self.articles.store, {})
 
-    def test_a_level_outside_cefr_and_an_empty_text_are_422(self):
-        for body in ({**PUBLISH, "level": "beginner"}, {**PUBLISH, "content": ""}):
+    def test_a_level_outside_cefr_and_an_empty_title_or_text_are_422(self):
+        no_title = {key: value for key, value in PUBLISH.items() if key != "title"}
+        for body in (
+            {**PUBLISH, "level": "beginner"},
+            {**PUBLISH, "content": ""},
+            {**PUBLISH, "title": ""},
+            no_title,
+        ):
             self.assertEqual(self.client.post("/articles", json=body).status_code, 422, body)
         self.assertEqual(self.articles.store, {})
 
@@ -132,7 +142,20 @@ class TestPublishRoute(ServiceRouteTestCase):
         self.assertIsNone(body["level"])
         self.assertIsNone(body["length"])
         self.assertIsNone(body["topic"])
+        self.assertEqual(body["title"], "Titel")
+        self.assertEqual(body["word_count"], 3)
         self.assertEqual(body["start"], "publish")
+
+    def test_an_article_still_being_generated_has_no_title_and_no_word_count(self):
+        inputs = ArticleInputs(language="German", level="B1", length="300", topic="AI")
+        article = Article.create(inputs, "user-1")
+        self.articles.save(article)
+
+        body = self.client.get(f"/articles/{article.id}").json()
+
+        self.assertIsNone(body["title"])
+        self.assertIsNone(body["word_count"])
+        self.assertEqual(body["length"], "300")
 
     def test_listing_with_an_unknown_status_is_422_in_fastapi_shape(self):
         response = self.client.get("/articles?status=bogus")

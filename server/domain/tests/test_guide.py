@@ -182,7 +182,15 @@ def test_publish_blocks_an_empty_text_and_formatting():
     assert not _check("Ein **fetter** Text.", stage="publish").ok
 
 
+def test_publish_blocks_a_text_that_starts_with_a_title():
+    assert not _check("# Titel\n\nEin Text.", stage="publish").ok
+    assert not _check("\n# Titel\n\nEin Text.", stage="publish").ok
+    assert _check("## Eins\n\nEin Text.", stage="publish").ok
+    # the agents still write the title into the text; only publishing takes it apart
+    assert _check("# Titel\n\nEin Text.", stage="review").ok
+
+
 def test_publish_does_not_check_the_length():
-    result = _check("# Titel\n\nKurz.", stage="publish", length="300")
+    result = _check("## Eins\n\nKurz.", stage="publish", length="300")
     assert result.issues == ()
     assert result.warnings == ()

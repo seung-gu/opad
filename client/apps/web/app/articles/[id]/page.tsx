@@ -15,7 +15,7 @@ import {
   formatOperationName,
 } from '@opad/libs'
 import { useVocabularyDelete } from '@/hooks/useVocabularyDelete'
-import { formatDate } from '@opad/libs'
+import { formatArticleMeta, formatDate } from '@opad/libs'
 import { useStatusPolling } from '@/hooks/useStatusPolling'
 
 /**
@@ -378,8 +378,8 @@ export default function ArticleDetailPage() {
           </Link>
 
           <p className="mt-8 font-serif text-[14px] italic text-text-dim">
-            {article.language} · Level {article.level} · {article.length} words ·{' '}
-            {formatDate(article.created_at)}
+            {formatArticleMeta(article)} · {formatDate(article.created_at)}
+            {article.start === 'publish' && ' · Uploaded'}
             {article.status !== 'completed' && (
               <>
                 {' · '}
@@ -388,7 +388,7 @@ export default function ArticleDetailPage() {
             )}
           </p>
           <h1 className="mt-2 max-w-[20ch] font-serif text-[34px] font-normal leading-[1.1] tracking-[-0.015em] text-text-strong sm:text-[44px]">
-            {article.topic || 'Untitled Article'}
+            {article.title || article.topic || 'Untitled Article'}
           </h1>
 
           {article.status === 'running' && currentJobId && (

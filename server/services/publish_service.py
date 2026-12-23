@@ -23,21 +23,23 @@ class PublishService(PublishServicePort):
     def publish_new(
         self,
         user_id: str,
+        title: str,
         content: str,
         language: str,
         source: SourceInfo | None = None,
         level: Level | None = None,
     ) -> Article:
         article = Article.create(ArticleInputs(language=language, level=level, start="publish"), user_id)
-        return self.publish(article, content, source)
+        article.set_content(content, source, title)
+        return self.publish(article)
 
-    def publish(self, article: Article, content: str, source: SourceInfo | None) -> Article:
-        check = GUIDE.check("publish", content, article)
+    def publish(self, article: Article) -> Article:
+        check = GUIDE.check("publish", article.content or "", article)
         if not check.ok:
             raise ArticleRejectedError(check.issues)
-        if source:
-            content = f"{source.credit()}\n\n{content}"
-        article.complete(content, source)
+        if article.source:
+            article.content = f"{article.source.credit()}\n\n{article.content}"
+        article.complete()
         if not self.repo.save(article):
             raise DomainError("Failed to save article to repository")
         logger.info("Article published", extra={"articleId": article.id, "start": article.inputs.start})

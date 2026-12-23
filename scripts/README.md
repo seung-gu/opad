@@ -39,6 +39,13 @@
     Usage: PYTHONPATH=server uv run python scripts/migrate_saved_words.py --dry-run
            PYTHONPATH=server uv run python scripts/migrate_saved_words.py
   ────────────────────────────────────────
+  파일: move_titles_out_of_content.py
+  역할: 예전에 올린 글의 제목 옮기기. 본문 첫 줄의 `# 제목`을 title 칸으로 옮기고 본문에서 지움. 생성한 글은 건드리지 않음.
+    저장한 단어가 있는 글은 본문을 그대로 두고 title만 채움(줄을 지우면 단어 자리가 밀림).
+    제목을 따로 받는 API를 배포한 직후에 한 번 돌림. 다시 돌리면 title이 있는 글은 건너뜀.
+    Usage: PYTHONPATH=server uv run python scripts/move_titles_out_of_content.py --dry-run
+           PYTHONPATH=server uv run python scripts/move_titles_out_of_content.py
+  ────────────────────────────────────────
   요약하면 dictionary 서비스의 각 단계를 독립적으로 검증하는 구조:
   - test_reduced_prompt → 1단계 (lemma 추출)
   - benchmark_entry_selection → 2단계 (entry+sense+subsense 선택, X.Y.Z 포맷)
