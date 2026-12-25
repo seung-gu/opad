@@ -227,7 +227,7 @@ Queue: opad:jobs (List)
 
 - **Vocabulary 저장** (`saved_words` 컬렉션)
   - 저장한 자리 하나에 문서 하나. 어느 글의 어느 자리(`article_id`, `span_id`), 문장에 나온 형태(`form`), 문장, lemma, 사전의 entry 하나 (품사, 성, 발음, 변화형, sense와 subsense 전부), 이 문장에서의 뜻(`sense`, `subsense`), `related_words`, level, 출처(`origin`)
-  - 한 자리(사용자, 글, `span_id`)에 하나만 둔다. 같은 자리를 다시 저장하면 덮어쓴다
+  - 한 자리(사용자, 글, `span_id`)에 하나만 둔다. 같은 자리를 다시 저장하면 덮어쓴다. OPAD 글이 아닌 곳(책, 문제집)에서 만난 단어는 `article_id`와 `span_id`가 없고, lemma와 문장이 자리가 된다
   - 카드는 저장하지 않는다. 단어장 목록을 읽을 때 entry가 같은 문서를 한 카드로 묶는다 (저장한 횟수, lemma 순)
 
 - **Token Usage 추적** (`token_usage` 컬렉션)
@@ -375,7 +375,7 @@ The word, as the dictionary has it (values; list fields are tuples):
 - **`Origin`** — `source` (`api`: the dictionary, Wiktionary, CC BY-SA; `llm`: written by the LLM because the dictionary had nothing), `url`, `license`, `license_url`. The web shows the source wherever the dictionary's text is shown.
 
 The learner's vocabulary (one repository, of saved words):
-- **`SavedWord`** — entity: a word a learner saved, at the place it occurred. `user_id`, `language`, `article_id`, `span_id`, `form` (as written in the sentence), `sentence`, `lemma`, `entry`, `sense` and `subsense` (the definitions picked for this sentence; `subsense` only when one was picked), `related_words`, `level`, `origin`, `created_at`. One per place: `(user_id, article_id, span_id)`. `meaning`: the subsense when it has one, else the sense. `card_key(unit)`: what tells its card from the others: language, lemma, `pos`, the origin's source and the entry's first sense definition (the dictionary gives entries no id), and for the `sense` unit its sense too. The words the LLM wrote are one card per `pos`, since the LLM writes the meaning in other words each time. `check_ownership()` raises `PermissionDeniedError`.
+- **`SavedWord`** — entity: a word a learner saved, at the place it occurred. `user_id`, `language`, `article_id`, `span_id`, `form` (as written in the sentence), `sentence`, `lemma`, `entry`, `sense` and `subsense` (the definitions picked for this sentence; `subsense` only when one was picked), `related_words`, `level`, `origin`, `created_at`. One per place: `(user_id, article_id, span_id)`. A word met outside OPAD (a book, a worksheet) has no `article_id` and `span_id`; its place is its lemma and sentence. `meaning`: the subsense when it has one, else the sense. `card_key(unit)`: what tells its card from the others: language, lemma, `pos`, the origin's source and the entry's first sense definition (the dictionary gives entries no id), and for the `sense` unit its sense too. The words the LLM wrote are one card per `pos`, since the LLM writes the meaning in other words each time. `check_ownership()` raises `PermissionDeniedError`.
 - **`VocabularyCard`** — value, made when the vocabulary is read and never stored: the saved words with the same `card_key`, newest first. `entry` and `origin` are those of the newest word, `level` that of the oldest, and `id` the id of the oldest (the id of any of its words tells the card). `group_cards(words, unit)` makes the cards; the unit is `entry` (the default) or `sense`.
 
 What a lookup returns (values, next to `Word`; `DictionaryServicePort.lookup()` returns a `WordLookup`):
@@ -435,11 +435,11 @@ Inbound ports (`port/inbound/`) are `ABC` classes with `@abstractmethod`s. Each 
 |------|------|----------------|---------|
 | `ArticleSubmissionServicePort` | `port/inbound/article_submission.py` | `ArticleSubmissionService(repo, job_queue)` | `submit_generation(inputs, user_id, force=False) -> Article` |
 | `ArticleGenerationServicePort` | `port/inbound/article_generation.py` | `ArticleGenerationService(generator, repo, vocabulary, token_usage=None)` | `generate_article(article, user_id, inputs, job_id=None) -> bool` |
-| `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> WordLookup` |
+| `DictionaryServicePort` | `port/inbound/dictionary.py` | `DictionaryService(dictionary, llm, nlp=None, token_usage_repo=None, ...)` | `async lookup(word, sentence, language, user_id=None, article_id=None) -> WordLookup`, `async find(lemma, language) -> Word \| None` (the word as the dictionary has it, for a caller that picks the meaning itself) |
 | `PublishServicePort` | `port/inbound/publish.py` | `PublishService(repo)` | `publish_new(user_id, title, content, language, source=None, level=None) -> Article`, `publish(article) -> Article` |
 | `NewsSearchServicePort` | `port/inbound/news_search.py` | `NewsSearchService(source)` | `async search_news(query, language)`, `async fetch_article(url)` |
 | `TokenUsageServicePort` | `port/inbound/token_usage.py` | `TokenUsageService(repo)` | `track_agent_usage(agent_usage, user_id, article_id, job_id)` |
-| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> SavedWord`, `find_words(user_id, article_id)`, `find_cards(user_id, language=None, unit="entry", skip=0, limit=100)`, `delete_word(user_id, word_id)`, `delete_card(user_id, card_id, unit="entry")`, `find_known_words(user_id, language, level) -> list[str]` |
+| `VocabularyServicePort` | `port/inbound/vocabulary.py` | `VocabularyService(vocab)` | `save(user_id, lookup, article_id, form, sentence, span_id) -> SavedWord` (`article_id` and `span_id` are `None` for a word met outside OPAD), `find_words(user_id, article_id)`, `find_cards(user_id, language=None, unit="entry", skip=0, limit=100)`, `delete_word(user_id, word_id)`, `delete_card(user_id, card_id, unit="entry")`, `find_known_words(user_id, language, level) -> list[str]` |
 
 `DictionaryService` takes `TokenUsageRepository` directly instead of `TokenUsageServicePort`: it saves one record per LLM call with its own metadata (`step`, `word`), while `TokenUsageService.track_agent_usage()` saves per-agent records for article generation. Both build the record with `TokenUsage.from_llm_result()`.
 
@@ -460,7 +460,7 @@ Ports and repositories go into the constructor, so the methods take only request
 | Port | File | Purpose | Key Methods |
 |------|------|---------|-------------|
 | `ArticleRepository` | `port/outbound/repository/article.py` | Article CRUD + duplicate detection + paginated queries. | `save()`, `get_by_id()`, `find_many()`, `find_duplicate()`, `update_status()`, `delete()` |
-| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Saved words, one per place, + aggregate queries. Cards are not stored. | `save()`, `get()`, `get_at()`, `find()`, `delete()`, `find_lemmas()` |
+| `VocabularyRepository` | `port/outbound/repository/vocabulary.py` | Saved words, one per place, + aggregate queries. Cards are not stored. | `save()`, `get()`, `find_duplicate()`, `find()`, `delete()`, `find_lemmas()` |
 | `TokenUsageRepository` | `port/outbound/repository/token_usage.py` | Token usage persistence and aggregation. `save()` accepts `TokenUsage` domain object. | `save(usage)`, `get_user_summary()`, `get_by_article()` |
 
 `MongoVocabularyRepository` satisfies `VocabularyRepository` via duck typing. The API routes go through `VocabularyService`; the Worker uses `VocabularyService.find_known_words()` (backed by `find_lemmas()`) for vocabulary-aware article generation.
@@ -641,7 +641,8 @@ All database entities and external services use hexagonal architecture. Persiste
 | Article Generator (CrewAI) | `ArticleGeneratorPort` | `CrewAIArticleGenerator` | `FakeArticleGenerator` |
 
 **Additional components:**
-- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, publish, web_url, auth=None)`) with three tools: `get_guide(stage, ...)` and `find_known_words(language, level)`, which only read, and `publish_article(title, content, language, level, source)`. `find_known_words` goes through `VocabularyServicePort`. `publish_article` calls `PublishServicePort.publish_new`, as `POST /articles` does, and returns the article's link, `<web_url>/articles/<id>`; an article the publish checks reject is not saved, and the tool error lists what to fix. `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O; the agents check their answers with `GUIDE.check` for the same reason. No tool has a user argument: the user is the token's `sub` over `/mcp`, and the `_meta.user_id` an agent sets when it calls in-process without a token. The API mounts it at `/mcp` (see Authentication); the agents are not wired into the worker yet
+- `adapter/inbound/mcp/server.py`: MCP server (`create_server(vocabulary, dictionary, publish, web_url, auth=None)`) with five tools: `get_guide(stage, ...)` and `find_known_words(language, level)`, which only read, `publish_article(title, content, language, level, source)`, and `look_up_words` and `save_words` (below). `find_known_words` goes through `VocabularyServicePort`. `publish_article` calls `PublishServicePort.publish_new`, as `POST /articles` does, and returns the article's link, `<web_url>/articles/<id>`; an article the publish checks reject is not saved, and the tool error lists what to fix. `get_guide` calls the domain `GUIDE.text` directly, since the guide is pure domain code with no I/O; the agents check their answers with `GUIDE.check` for the same reason. No tool has a user argument: the user is the token's `sub` over `/mcp`, and the `_meta.user_id` an agent sets when it calls in-process without a token. The API mounts it at `/mcp` (see Authentication); the agents are not wired into the worker yet
+  - `look_up_words(lemmas, language)`, which only reads, and `save_words(words)` are for words the learner met outside OPAD, such as the underlined words of a photo. They do what the web's lookup and save do, with the thinking left to the caller: Claude reads the photo, finds each lemma, gets the dictionary's `Word` (`DictionaryServicePort.find`) with its meanings numbered as the web's sense selection numbers them (`Word.numbered_meanings`), picks the meaning, and sends the whole `WordLookup` back with the sentence, as the web does (`VocabularyServicePort.save`). `words` is a list of `SaveWordRequest` (`adapter/inbound/mcp/models.py`). No OPAD LLM is called, and the lookup's prompts are not used. A word saved here is on the same card as one saved on the web. For a word the dictionary does not have, the caller writes the `Word`, with origin `llm`. A word that is not in its sentence, has no level, or whose language is not supported, comes back with the reason and does not stop the others. How to read a photo is in the tool's description; the photo itself stays with Claude
 - `adapter/inbound/agent/`: pydantic-ai agents that replace the CrewAI agents: finder and picker (#218), rewriter and reviewer (#257). Each is a `BaseAgent` (`base.py`): `run(article)` sends `article.model_dump_json(include={"inputs", "content"})` with the `Article` as `deps`, and returns the run whose `output` the caller writes to the article (the rewriter and reviewer hand in a tool output, `ToolOutput(str)`, for `article.content`). Instructions hold the role only; the rules come from the MCP tool `get_guide`. Not wired into the worker yet (#173)
   - `rewriter.py`: `RewriterAgent` rewrites `content`. Tools: `get_guide`, `find_known_words` (the article's `user_id` goes in `_meta`). Checks its text with `Guide.check("rewrite", ...)`
   - `finder.py`: `FinderAgent` does the find stage: it searches the news, reads two or three candidates and picks one. Tools: `get_guide` over MCP, and `search_news` and `fetch_article`, which call `NewsSearchServicePort` and are not on the MCP server (each search costs Serper credits, #181). `fetch_article` takes only URLs that `search_news` returned in the run, since the user's topic is in the prompt. A page that cannot be used (blocked, too short) comes back as a plain result, not a failed call, so a run with an article already read does not end on blocked sites; the 8-try limit is checked before each model request (`Tool(self.fetch_article, prepare=self._limit)`), when every call of the last response has returned: after 8 tries a run that read none fails, otherwise `_limit` returns `None`, which hides `fetch_article`, so the model picks from what it read. Calls refused for a URL not in the search results do not count. The answer is the output function `pick(url)`: the model names the URL and the code returns the article read there, `(SourceInfo, text)`, which the caller puts in `article.set_content(text, source)`. What it searched and read is taken from the run's messages, not kept in deps
@@ -655,7 +656,7 @@ All database entities and external services use hexagonal architecture. Persiste
 - `services/article_submission_service.py`: `ArticleSubmissionService` (API-side: `submit_generation()` -- duplicate check, create, enqueue)
 - `services/publish_service.py`: `PublishService` -- checks an article with `GUIDE.check("publish", ...)`, puts the source line above it and saves it as completed with its title. `publish_new()` for an article written outside generation (`POST /articles`, later MCP), `publish(article)` for an article that already exists and holds its finished text (the worker's last step). A rejected article is not saved (`ArticleRejectedError`). No LLM call
 - `services/article_generation_service.py`: `ArticleGenerationService` (Worker-side: `generate_article()` -- vocabulary filtering, generation, save, token tracking)
-- `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup orchestrator (hybrid pipeline + full LLM fallback)
+- `services/dictionary_service.py`: `DictionaryService` -- dictionary lookup, one function per step: `find_lemma()`, `find()` (the dictionary), `pick_meaning()`, and `write_word()` (the full LLM fallback). `lookup()`, for the web, calls them in order; the MCP tool `look_up_words` calls only `find()`
 - `services/vocabulary_service.py`: `VocabularyService.find_known_words()` -- the learner's most-saved words, from A1 to one level above the target (max 50)
 - `services/lemma_extraction.py`: Step 1 of lookup pipeline (NLP for German, LLM for others)
 - `services/sense_selection.py`: Step 3 of lookup pipeline (LLM sense selection from dictionary entries)
@@ -757,7 +758,7 @@ Note: the response is the `WordLookup` as it is: the whole word with all its ent
 
 #### Vocabulary API (`server/adapter/inbound/api/routes/vocabulary.py`)
 
-Vocabulary endpoints are in a separate router from dictionary search. The routes call `VocabularyService`, which keeps the save rule (one saved word per place: the word saved at the same `(user, article, span_id)` before is replaced, keeping its id), makes the cards with `group_cards`, and checks ownership on delete. A saved word is returned as it is, without `user_id`; a card has the word once (`lemma`, `entry`, `level`, `origin`) and its saved `words` without it:
+Vocabulary endpoints are in a separate router from dictionary search. The routes call `VocabularyService`, which keeps the save rule (one saved word per place: the word saved at the same `(user, article, span_id)` before is replaced, keeping its id; for a word met outside OPAD, the one saved with the same lemma from the same sentence), makes the cards with `group_cards`, and checks ownership on delete. A saved word is returned as it is, without `user_id`; a card has the word once (`lemma`, `entry`, `level`, `origin`) and its saved `words` without it:
 
 ```python
 router = APIRouter(prefix="/dictionary", tags=["vocabulary"])
@@ -1062,8 +1063,8 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
   "_id": "uuid",
   "user_id": "uuid",
   "language": "German",
-  "article_id": "uuid",
-  "span_id": "vocab-37",              // the word's place in the article; null only on words saved before spans had ids
+  "article_id": "uuid",               // null when the word was met outside OPAD (save_words over MCP)
+  "span_id": "vocab-37",              // the word's place in the article; null outside OPAD, and on words saved before spans had ids
   "form": "Zug",                      // as written in the sentence
   "sentence": "Der Zug fährt ab.",
   "lemma": "Zug",
@@ -1094,15 +1095,15 @@ The system now supports vocabulary-aware article generation, where CrewAI adjust
 }
 ```
 
-- A place holds one saved word: saving at the same `(user_id, article_id, span_id)` again replaces it, keeping its id. The same sense saved from two sentences of an article is two saved words, and both places are highlighted.
+- A place holds one saved word: saving at the same `(user_id, article_id, span_id)` again replaces it, keeping its id. The same sense saved from two sentences of an article is two saved words, and both places are highlighted. A word met outside OPAD has no article: saving the same lemma from the same sentence again replaces it, whichever part of it was marked. The unique index does not cover those; `VocabularyRepository.find_duplicate()` finds them.
 - Each saved word carries the one entry picked for it, as the dictionary had it then. The collection is not a dictionary cache: a lookup always asks the dictionary.
 - Cards are made when the vocabulary is read, not stored. A card is one entry of the dictionary, because grammar belongs to an entry: Bank (bench, plural Bänke) and Bank (bank, plural Banken) are two cards. The saved words of an entry are told by language, lemma, part of speech and the entry's first sense definition; the card shows the entry of its newest word and the level of its oldest. The grouping can also be by sense (`unit="sense"`): a subsense stays on its sense's card.
 - A word the LLM wrote (not in the dictionary) is on one card per part of speech: the LLM writes its meaning in other words each time, so the first sense cannot tell its cards apart.
 - `origin.source`: `api` when the entry came from the Free Dictionary API (Wiktionary, CC BY-SA; the web shows Wiktionary, FreeDictionaryAPI.com and the license, as both ask), `llm` when the full-LLM fallback wrote it.
 
 ### Vocabulary-Aware Generation Flow
-1. User saves vocabulary words from articles (POST /dictionary/vocabulary)
-2. Words stored with article context (sentence, span_id)
+1. User saves vocabulary words from articles (POST /dictionary/vocabulary), or from a book through Claude (`save_words` over MCP)
+2. Words stored with their sentence, and with the article and span_id when they came from one
 3. When generating new article, worker retrieves user's vocabulary list
 4. CrewAI receives vocabulary list as constraint for content difficulty
 5. Generated article uses different words/complexity for learned vocabulary
@@ -1335,7 +1336,8 @@ opad/
 │   │   │   │   ├── main.py             # Worker 진입점 (bootstrap_worker 호출)
 │   │   │   │   └── processor.py        # Job 처리 로직
 │   │   │   ├── mcp/                    # MCP 서버 (fastmcp)
-│   │   │   │   └── server.py           # create_server(vocabulary, publish, web_url, auth): get_guide, find_known_words, publish_article
+│   │   │   │   ├── models.py           # LookUpWordResponse, SaveWordRequest: 단어 도구가 주고받는 모양
+│   │   │   │   └── server.py           # create_server(vocabulary, dictionary, publish, web_url, auth): get_guide, find_known_words, publish_article, look_up_words, save_words
 │   │   │   └── agent/                  # pydantic-ai 에이전트 (워커 연결은 #173)
 │   │   │       ├── base.py             # BaseAgent (추상): 생성, run(article), 가이드 확인과 돌려보내기
 │   │   │       ├── finder.py           # FinderAgent: 뉴스 검색 → 후보 읽기 → 기사 하나 고르기 (SourceInfo, 본문)
@@ -1482,7 +1484,7 @@ result, stats = await extract_lemma(word="hängt", sentence="...", language="Ger
 #### Step 2: Dictionary Fetch (`services/dictionary_service.py` via `DictionaryPort`)
 Fetches the word using the lemma from Step 1.
 
-- `dictionary_service._perform_hybrid_lookup()` 에서 `DictionaryPort.fetch(lemma=lemma, language=language)` 호출
+- `DictionaryService.find()` 에서 `DictionaryPort.fetch(lemma=lemma, language=language)` 호출. 웹의 `lookup()`과 MCP의 `look_up_words`가 같이 부름
 - `FreeDictionaryAdapter.fetch()` 가 Free Dictionary API에 HTTP 요청 (reflexive pronoun stripping, 3회 retry with exponential backoff)
 - 반환값: `Word | None` -- entry 전부를 담은 도메인 `Word` 또는 `None` (404/timeout/entry 없음)
 - `None`이면 hybrid pipeline 중단, Full LLM Fallback으로 전환
@@ -1946,7 +1948,7 @@ Consistent empty state display:
 
 #### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
 Shows one vocabulary card in two layouts:
-- **Grid card** (vocabulary page, `card`): the headword with its article and IPA phonetics, POS, CEFR level and how many times it was saved, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the saved words (the meaning in that sentence, the sentence, "View in article", date; a sentence saved twice with the same meaning is listed once), and the source line in small, faint type.
+- **Grid card** (vocabulary page, `card`): the headword with its article and IPA phonetics, POS, CEFR level and how many times it was saved, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the saved words (the meaning in that sentence, the sentence, "View in article" when it came from one, date; a sentence saved twice with the same meaning is listed once), and the source line in small, faint type.
 - **List row** (article page, `word`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
 - The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 

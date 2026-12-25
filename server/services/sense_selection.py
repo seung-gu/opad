@@ -31,7 +31,7 @@ async def select_meaning(
     if _has_one_meaning(found):
         return MeaningIndex(), None
 
-    prompt = _build_sense_prompt(sentence, word, _format_sense_listing(found))
+    prompt = _build_sense_prompt(sentence, word, found.numbered_meanings())
 
     try:
         content, stats = await llm.call(
@@ -73,18 +73,6 @@ def _has_one_meaning(found: Word) -> bool:
         return False
     senses = found.entries[0].senses
     return len(senses) == 1 and not senses[0].subsenses
-
-
-def _format_sense_listing(found: Word) -> str:
-    """The word's entries, senses and subsenses, numbered X.Y and X.Y.Z."""
-    lines: list[str] = []
-    for i, entry in enumerate(found.entries):
-        lines.append(f"entries[{i}] ({entry.pos or 'unknown'}):")
-        for j, sense in enumerate(entry.senses):
-            lines.append(f"  {i}.{j} {sense.definition}")
-            for k, sub in enumerate(sense.subsenses):
-                lines.append(f"    {i}.{j}.{k} {sub.definition}")
-    return "\n".join(lines)
 
 
 def _build_sense_prompt(sentence: str, word: str, listing: str) -> str:

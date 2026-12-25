@@ -67,6 +67,12 @@ def _save(service, word: Word, article_id: str = "a1", user_id: str = "u1", span
     return service.save(user_id, lookup, article_id, word.lemma, f"Ein Satz mit {word.lemma}.", span_id)
 
 
+def _save_outside(service, word: Word, sentence: str, user_id: str = "u1", **index):
+    """Saves a word met outside OPAD, e.g. in a book: it has a sentence but no article."""
+    lookup = WordLookup(word=word, index=MeaningIndex(**index))
+    return service.save(user_id, lookup, None, word.lemma, sentence, None)
+
+
 def _written(definition: str, pos: str = "noun") -> Word:
     """A word not in the dictionary: the LLM writes its meaning in other words each time."""
     entry = Entry(pos=pos, senses=(Sense(definition=definition),))
@@ -130,9 +136,50 @@ class TestSave:
 
         assert len(repo.store) == 3
 
+    def test_a_word_met_outside_opad_is_saved_with_its_sentence_and_no_article(self, service, repo):
+        word = _save_outside(service, ZUG, "Der Zug kommt.", sense=1)
+
+        assert repo.get(word.id) == word
+        assert (word.article_id, word.span_id) == (None, None)
+        assert (word.form, word.sentence, word.sense) == ("Zug", "Der Zug kommt.", "procession")
+
+    def test_outside_opad_the_same_sentence_again_replaces_the_word_keeping_its_id(self, service, repo):
+        first = _save_outside(service, ZUG, "Der Zug kommt.", sense=0)
+        second = _save_outside(service, ZUG, "Der Zug kommt.", sense=1)
+
+        assert second.id == first.id
+        [stored] = repo.store.values()
+        assert stored.sense == "procession"
+
+    def test_outside_opad_two_parts_of_one_verb_in_a_sentence_are_one_word(self, service, repo):
+        prepare = ZUG.model_copy(update={"lemma": "sich vorbereiten"})
+        sentence = "Ich bereite mich auf die Prüfung vor."
+        for part in ("bereite", "vor"):
+            service.save("u1", WordLookup(word=prepare), None, part, sentence, None)
+
+        [stored] = repo.store.values()
+        assert stored.form == "vor"
+
+    def test_outside_opad_another_sentence_word_or_user_is_another_word(self, service, repo):
+        sentence = "Der Zug hält an der Bank."
+        _save_outside(service, ZUG, sentence)
+        _save_outside(service, BANK, sentence)
+        _save_outside(service, ZUG, "Der Zug kommt.")
+        _save_outside(service, ZUG, sentence, user_id="u2")
+
+        assert len(repo.store) == 4
+
+    def test_the_same_sentence_in_an_article_and_outside_opad_is_two_words_of_one_card(self, service, repo):
+        in_article = _save(service, ZUG)
+        outside = _save_outside(service, ZUG, in_article.sentence)
+
+        assert len(repo.store) == 2
+        [card] = service.find_cards("u1")
+        assert [word.id for word in card.words] == [outside.id, in_article.id]
+
     def test_store_failure_raises(self):
         repo = MagicMock()
-        repo.get_at.return_value = None
+        repo.find_duplicate.return_value = None
         repo.save.return_value = False
 
         with pytest.raises(DomainError):

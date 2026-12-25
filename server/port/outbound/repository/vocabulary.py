@@ -17,8 +17,9 @@ class VocabularyRepository(Protocol):
         """Get a saved word by its ID."""
         ...
 
-    def get_at(self, user_id: str, article_id: str, span_id: str) -> SavedWord | None:
-        """The word the user saved at this place of the article."""
+    def find_duplicate(self, word: SavedWord) -> SavedWord | None:
+        """The word the user saved before that this one replaces: the one at the same place of the article, or
+        for a word met outside OPAD, the same lemma saved from the same sentence."""
         ...
 
     def find(

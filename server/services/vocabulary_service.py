@@ -17,10 +17,10 @@ class VocabularyService(VocabularyServicePort):
         self,
         user_id: str,
         lookup: WordLookup,
-        article_id: str,
+        article_id: str | None,
         form: str,
         sentence: str,
-        span_id: str,
+        span_id: str | None,
     ) -> SavedWord:
         word = SavedWord(
             user_id=user_id,
@@ -38,7 +38,7 @@ class VocabularyService(VocabularyServicePort):
             origin=lookup.word.origin,
         )
         # One word per place: the one saved there before is replaced, keeping its id
-        existing = self.vocab.get_at(user_id, article_id, span_id)
+        existing = self.vocab.find_duplicate(word)
         if existing:
             word.id = existing.id
         if not self.vocab.save(word):

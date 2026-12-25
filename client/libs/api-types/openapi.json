@@ -146,8 +146,16 @@
         "description": "One saved word of a card, without what the card already has of it.",
         "properties": {
           "article_id": {
-            "title": "Article Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the word was met outside OPAD",
+            "title": "Article Id"
           },
           "created_at": {
             "format": "date-time",
@@ -180,7 +188,6 @@
         },
         "required": [
           "id",
-          "article_id",
           "sentence",
           "sense",
           "created_at"
@@ -891,8 +898,16 @@
         "description": "A saved word: its entry in the dictionary, the sense it has in its sentence, and where it was saved.",
         "properties": {
           "article_id": {
-            "title": "Article Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when the word was met outside OPAD",
+            "title": "Article Id"
           },
           "created_at": {
             "format": "date-time",
@@ -972,7 +987,7 @@
                 "type": "null"
               }
             ],
-            "description": "None only on words saved before spans had IDs",
+            "description": "None when the word was met outside OPAD, and on words saved before spans had IDs",
             "title": "Span Id"
           },
           "subsense": {
@@ -991,7 +1006,6 @@
         "required": [
           "id",
           "language",
-          "article_id",
           "form",
           "sentence",
           "lemma",

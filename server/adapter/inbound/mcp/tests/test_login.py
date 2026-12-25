@@ -17,6 +17,7 @@ from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.dictionary_service import DictionaryService
 from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
@@ -40,7 +41,11 @@ def _server(articles: FakeArticleRepository | None = None):
         token_verifier=JWTVerifier(public_key=KEYS.public_key, issuer=AUTHKIT),
     )
     return create_server(
-        vocabulary, PublishService(articles or FakeArticleRepository()), "https://opad.test", auth=auth
+        vocabulary,
+        DictionaryService(None, None),
+        PublishService(articles or FakeArticleRepository()),
+        "https://opad.test",
+        auth=auth,
     )
 
 

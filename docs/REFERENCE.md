@@ -296,10 +296,12 @@ The web signs in through WorkOS AuthKit and sends the session's access token as 
 #### MCP
 
 - `/mcp` - MCP server (Streamable HTTP) for MCP clients such as claude.ai. The client signs in through AuthKit (OAuth); without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`. Opened only when `AUTHKIT_DOMAIN` is set
-- Tools, all for the signed-in user. `language` is a supported language name (`LANGUAGES`: German, English, French, Spanish, Italian, Korean); any other value is refused before the tool runs. `level` (A1-C2) is required in every tool; its description tells the client to ask the learner when it does not know the level, or to judge it from the text when it publishes an article as it is:
+- Tools, all for the signed-in user. `language` is a supported language name (`LANGUAGES`: German, English, French, Spanish, Italian, Korean); any other value is refused before the tool runs. `level` (A1-C2) is required in the three writing tools, and `save_words` takes one in each lookup. For the writing tools, its description tells the client to ask the learner when it does not know the level, or to judge it from the text when it publishes an article as it is:
   - `get_guide(stage, language, level, length?)` - the writing rules for one stage (`find`, `rewrite`, `review`, `publish`)
   - `find_known_words(language, level)` - the user's saved words, up to one level above `level`
   - `publish_article(title, content, language, level, source?)` - saves an article for the user, as `POST /articles` does, and returns its link `<WEB_URL>/articles/<id>`. `title` is plain text and `content` is Markdown without the title; `source` (a `SourceInfo`) is put above the article. An article the publish checks reject is not saved: the tool error starts with `Not saved. Fix this and publish again:` and lists what to fix
+  - `look_up_words(lemmas, language)` - 1 to 30 words, verbs or idioms in their dictionary form, returned as a list of `word` (the `Word` as the dictionary has it: the lemma, its entries, senses and subsenses) and `meanings` (the same meanings as text, numbered `entry.sense` or `entry.sense.subsense`, to read the `index` from). A word it does not have is left out. A reflexive verb is given with its pronoun (`sich vorbereiten`)
+  - `save_words(words)` - saves words the user met outside OPAD, such as the underlined words of a worksheet photo, each with its sentence. `words` is a list of 1 to 30 of: `word` as written in the sentence, `sentence`, and `lookup` (a `WordLookup`, as in `POST /dictionary/vocabulary`): the `word` as `look_up_words` returned it, the `index` of the meaning it has in the sentence, and its `level`. A word the dictionary does not have is written by the client, with `origin.source` `llm`. Returns a line for each word: `<lemma>: <meaning>`, or `<word>: not saved.` with the reason. One word that is not saved does not stop the others; a `lookup` whose `index` points to no meaning refuses the call. Saving the same lemma from the same sentence again replaces it. Neither tool uses OPAD's LLM
 
 #### Usage
 
@@ -680,7 +682,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 }
 ```
 
-`entry` is the one entry of the lookup picked for the sentence. `sense` is the definition of the sense picked, and `subsense` that of its subsense when one was picked. `span_id` is null only on words saved before spans had ids.
+`entry` is the one entry of the lookup picked for the sentence. `sense` is the definition of the sense picked, and `subsense` that of its subsense when one was picked. A saved word can have a null `span_id` when it was saved before spans had ids, and a null `article_id` and `span_id` when it was met outside OPAD (saved over MCP with `save_words`).
 
 ---
 
@@ -740,7 +742,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
     "words": [
       {
         "id": "uuid",
-        "article_id": "uuid",
+        "article_id": "uuid|null",
         "sentence": "string",
         "sense": "string",
         "subsense": "string|null",
@@ -751,7 +753,7 @@ Every endpoint's error codes and bodies are in OpenAPI (`/docs`, `client/libs/ap
 ]
 ```
 
-**Note**: `words` are the card's saved words, newest first, without what the card already has of them; their number is how often the word was saved. `entry` and `origin` are those of the newest saved word, `level` that of the oldest. The meanings met in articles are the words' `subsense`, or `sense` when it is null. `id` is the id of the oldest saved word: it is what `DELETE /dictionary/vocabularies/{card_id}` takes.
+**Note**: `words` are the card's saved words, newest first, without what the card already has of them; their number is how often the word was saved. `article_id` is null when the word was met outside OPAD. `entry` and `origin` are those of the newest saved word, `level` that of the oldest. The meanings met in articles are the words' `subsense`, or `sense` when it is null. `id` is the id of the oldest saved word: it is what `DELETE /dictionary/vocabularies/{card_id}` takes.
 
 ---
 
