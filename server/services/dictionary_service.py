@@ -10,14 +10,14 @@ import logging
 from json_repair import repair_json
 
 from domain.model.language import get_language
-from domain.model.token_usage import TokenUsage
-from domain.model.vocabulary import Entry, Form, Origin, Sense, Word, WordLookup
+from domain.model.token_usage import LLMCallResult, TokenUsage
+from domain.model.vocabulary import Entry, Form, MeaningIndex, Origin, Sense, Word, WordLookup
 from port.inbound.dictionary import DictionaryServicePort
 from port.outbound.dictionary import DictionaryPort
 from port.outbound.llm import LLMPort
 from port.outbound.nlp import NLPPort
 from port.outbound.repository.token_usage import TokenUsageRepository
-from services.lemma_extraction import extract_lemma
+from services.lemma_extraction import LemmaResult, extract_lemma
 from services.sense_selection import select_meaning
 
 logger = logging.getLogger(__name__)
@@ -54,198 +54,91 @@ class DictionaryService(DictionaryServicePort):
         user_id: str | None = None,
         article_id: str | None = None,
     ) -> WordLookup:
-        """Perform dictionary lookup using hybrid approach.
+        """The word the clicked one belongs to, and the meaning it has in the sentence.
 
-        Falls back to full LLM when hybrid pipeline fails.
-        Token usage is tracked per LLM call if token_usage_repo is provided.
+        The LLM writes the word when its lemma or the dictionary's entry is not found.
         """
-        hybrid_result = await _perform_hybrid_lookup(
-            word,
-            sentence,
-            language,
-            self.dictionary,
-            self.llm,
-            self.nlp,
-            self.reduced_llm_model,
-            self.full_llm_model,
-            self.token_usage_repo,
-            user_id,
-            article_id,
+        lemma = await self.find_lemma(word, sentence, language, user_id, article_id)
+        found = await self.find(lemma["lemma"], language) if lemma else None
+        if not lemma or not found:
+            return await self.write_word(word, sentence, language, user_id, article_id)
+        index = await self.pick_meaning(found, word, sentence, user_id, article_id)
+        return WordLookup(word=found, index=index, related_words=lemma["related_words"], level=lemma["level"])
+
+    async def find_lemma(
+        self, word: str, sentence: str, language: str, user_id: str | None = None, article_id: str | None = None
+    ) -> LemmaResult | None:
+        """The word's lemma, the words of the sentence that form it, and its level. None when it cannot be told."""
+        lemma, stats = await extract_lemma(
+            word, sentence, language, self.llm, nlp=self.nlp, model=self.reduced_llm_model
         )
-        if hybrid_result is not None:
-            return hybrid_result
-        return await _fallback_full_llm(
-            word,
-            sentence,
-            language,
-            self.llm,
-            self.full_llm_model,
-            self.token_usage_repo,
-            user_id,
-            article_id,
+        if lemma is None:
+            return None
+        self._track(stats, user_id, article_id, {"word": word, "language": language, "step": "lemma_extraction"})
+        logger.info("Lemma extracted", extra={"word": word, **lemma})
+        return lemma
+
+    async def find(self, lemma: str, language: str) -> Word | None:
+        """The word as the dictionary has it. None when the dictionary has nothing or fails."""
+        found = await self.dictionary.fetch(lemma=lemma, language=language)
+        if not found:
+            logger.info("Not found in the dictionary", extra={"lemma": lemma, "language": language})
+        return found
+
+    async def pick_meaning(
+        self, found: Word, word: str, sentence: str, user_id: str | None = None, article_id: str | None = None
+    ) -> MeaningIndex:
+        """Where the meaning the word has in the sentence is in the found word."""
+        index, stats = await select_meaning(sentence, word, found, self.llm, model=self.full_llm_model)
+        self._track(stats, user_id, article_id, {"word": word, "language": found.language, "step": "sense_selection"})
+        logger.info("Meaning picked", extra={"word": word, "lemma": found.lemma, "index": index.model_dump()})
+        return index
+
+    async def write_word(
+        self, word: str, sentence: str, language: str, user_id: str | None = None, article_id: str | None = None
+    ) -> WordLookup:
+        """The word written by the LLM, for one the dictionary does not have: its lemma, meaning and grammar."""
+        content, stats = await self.llm.call(
+            messages=[{"role": "user", "content": _build_full_prompt(language, sentence, word)}],
+            model=self.full_llm_model,
+            max_tokens=FULL_PROMPT_MAX_TOKENS,
+            temperature=0,
         )
+        self._track(stats, user_id, article_id, {"word": word, "step": "full_llm_fallback"})
 
+        result = repair_json(content, return_objects=True)
+        if isinstance(result, dict):
+            logger.info(
+                "Word definition extracted (full LLM fallback)",
+                extra={
+                    "word": word,
+                    "lemma": result.get("lemma", word),
+                    "language": language,
+                },
+            )
+            return WordLookup(
+                word=_llm_word(result, word, language),
+                related_words=result.get("related_words"),
+                level=result.get("level"),
+            )
 
-# ------------------------------------------------------------------
-# Hybrid pipeline
-# ------------------------------------------------------------------
-
-
-async def _perform_hybrid_lookup(
-    word: str,
-    sentence: str,
-    language: str,
-    dictionary: DictionaryPort,
-    llm: LLMPort,
-    nlp: NLPPort | None,
-    reduced_llm_model: str,
-    full_llm_model: str,
-    token_usage_repo: TokenUsageRepository | None,
-    user_id: str | None,
-    article_id: str | None,
-) -> WordLookup | None:
-    """Execute the hybrid pipeline: lemma → API → sense selection."""
-    # Step 1: Lemma extraction
-    lemma_data, lemma_stats = await extract_lemma(
-        word,
-        sentence,
-        language,
-        llm,
-        nlp=nlp,
-        model=reduced_llm_model,
-    )
-    if lemma_data is None:
-        return None
-
-    # Track lemma extraction usage
-    if token_usage_repo and user_id and lemma_stats:
-        usage = TokenUsage.from_llm_result(
-            lemma_stats,
-            user_id,
-            operation="dictionary_search",
-            article_id=article_id,
-            metadata={"word": word, "language": language, "step": "lemma_extraction"},
-        )
-        token_usage_repo.save(usage)
-
-    lemma = lemma_data["lemma"]
-    logger.info(
-        "Lemma extracted",
-        extra={
-            "word": word,
-            "lemma": lemma,
-            "related_words": lemma_data["related_words"],
-            "level": lemma_data["level"],
-        },
-    )
-
-    # Step 2: Dictionary API
-    found = await dictionary.fetch(lemma=lemma, language=language)
-    if not found:
-        logger.info("Dictionary API unavailable, falling back to full LLM", extra={"word": word, "lemma": lemma})
-        return None
-
-    # Step 3: Sense selection
-    index, sense_stats = await select_meaning(sentence, word, found, llm, model=full_llm_model)
-
-    # Track sense selection usage
-    if token_usage_repo and user_id and sense_stats:
-        usage = TokenUsage.from_llm_result(
-            sense_stats,
-            user_id,
-            operation="dictionary_search",
-            article_id=article_id,
-            metadata={"word": word, "language": language, "step": "sense_selection"},
-        )
-        token_usage_repo.save(usage)
-
-    result = WordLookup(
-        word=found,
-        index=index,
-        related_words=lemma_data["related_words"],
-        level=lemma_data["level"],
-    )
-
-    logger.info(
-        "Word definition extracted (hybrid)",
-        extra={
-            "word": word,
-            "lemma": found.lemma,
-            "related_words": result.related_words,
-            "pos": result.entry.pos,
-            "index": index.model_dump(),
-            "level": result.level,
-            "language": language,
-        },
-    )
-    return result
-
-
-# ------------------------------------------------------------------
-# Full LLM fallback
-# ------------------------------------------------------------------
-
-
-async def _fallback_full_llm(
-    word: str,
-    sentence: str,
-    language: str,
-    llm: LLMPort,
-    full_llm_model: str,
-    token_usage_repo: TokenUsageRepository | None,
-    user_id: str | None,
-    article_id: str | None,
-) -> WordLookup:
-    """Fallback to full LLM when hybrid pipeline fails."""
-    prompt = _build_full_prompt(
-        language=language,
-        sentence=sentence,
-        word=word,
-    )
-
-    content, stats = await llm.call(
-        messages=[{"role": "user", "content": prompt}],
-        model=full_llm_model,
-        max_tokens=FULL_PROMPT_MAX_TOKENS,
-        temperature=0,
-    )
-
-    # Track full LLM fallback usage
-    if token_usage_repo and user_id and stats:
-        usage = TokenUsage.from_llm_result(
-            stats,
-            user_id,
-            operation="dictionary_search",
-            article_id=article_id,
-            metadata={"word": word, "step": "full_llm_fallback"},
-        )
-        token_usage_repo.save(usage)
-
-    result = repair_json(content, return_objects=True)
-    if isinstance(result, dict):
-        logger.info(
-            "Word definition extracted (full LLM fallback)",
+        logger.warning(
+            "Failed to parse JSON in fallback",
             extra={
                 "word": word,
-                "lemma": result.get("lemma", word),
-                "language": language,
+                "content_preview": content[:200] if content else None,
             },
         )
-        return WordLookup(
-            word=_llm_word(result, word, language),
-            related_words=result.get("related_words"),
-            level=result.get("level"),
-        )
+        entry = Entry(senses=(Sense(definition=DEFAULT_DEFINITION),))
+        return WordLookup(word=Word(language=language, lemma=word, entries=(entry,), origin=Origin(source="llm")))
 
-    logger.warning(
-        "Failed to parse JSON in fallback",
-        extra={
-            "word": word,
-            "content_preview": content[:200] if content else None,
-        },
-    )
-    entry = Entry(senses=(Sense(definition=DEFAULT_DEFINITION),))
-    return WordLookup(word=Word(language=language, lemma=word, entries=(entry,), origin=Origin(source="llm")))
+    def _track(self, stats: LLMCallResult | None, user_id: str | None, article_id: str | None, metadata: dict) -> None:
+        """Save what an LLM call used, when there is a repository to save it in."""
+        if self.token_usage_repo and user_id and stats:
+            usage = TokenUsage.from_llm_result(
+                stats, user_id, operation="dictionary_search", article_id=article_id, metadata=metadata
+            )
+            self.token_usage_repo.save(usage)
 
 
 def _llm_word(result: dict, word: str, language: str) -> Word:

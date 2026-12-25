@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from domain.model.vocabulary import WordLookup
+from domain.model.vocabulary import Word, WordLookup
 
 
 class DictionaryServicePort(ABC):
@@ -18,3 +18,10 @@ class DictionaryServicePort(ABC):
         article_id: str | None = None,
     ) -> WordLookup:
         """The word the clicked one belongs to, and the meaning it has in the sentence."""
+
+    @abstractmethod
+    async def find(self, lemma: str, language: str) -> Word | None:
+        """The word as the dictionary has it, for a caller that picks the meaning itself.
+
+        None when the dictionary has nothing or fails.
+        """
