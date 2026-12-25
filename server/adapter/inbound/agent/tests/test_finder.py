@@ -17,6 +17,7 @@ from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from adapter.outbound.fake.news_source import FakeNewsSource
 from domain.model.article import Article, ArticleInputs, ArticleStatus, SourceInfo
+from services.dictionary_service import DictionaryService
 from services.news_search_service import NewsSearchService
 from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
@@ -60,7 +61,9 @@ def _run(source: FakeNewsSource, *steps):
     )
     finder = FinderAgent(
         "test",
-        create_server(VocabularyService(None), PublishService(FakeArticleRepository()), ""),
+        create_server(
+            VocabularyService(None), DictionaryService(None, None), PublishService(FakeArticleRepository()), ""
+        ),
         NewsSearchService(source),
     )
     with finder.agent.override(model=script.model):

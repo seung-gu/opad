@@ -15,6 +15,7 @@ from adapter.inbound.mcp.server import create_server
 from adapter.outbound.fake.agent_model import OUTPUT, Script
 from adapter.outbound.fake.article_repository import FakeArticleRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
+from services.dictionary_service import DictionaryService
 from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
@@ -46,7 +47,10 @@ def _run(*steps):
         content=REWRITTEN,
     )
     reviewer = ReviewerAgent(
-        "test", create_server(VocabularyService(None), PublishService(FakeArticleRepository()), "")
+        "test",
+        create_server(
+            VocabularyService(None), DictionaryService(None, None), PublishService(FakeArticleRepository()), ""
+        ),
     )
     with reviewer.agent.override(model=script.model):
         result = asyncio.run(reviewer.run(article))

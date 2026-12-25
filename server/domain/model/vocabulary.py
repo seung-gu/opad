@@ -71,6 +71,17 @@ class Word(ValueObject):
     entries: tuple[Entry, ...] = ()
     origin: Origin
 
+    def numbered_meanings(self) -> str:
+        """The word's entries, senses and subsenses, numbered X.Y and X.Y.Z: a MeaningIndex to read off, not count."""
+        lines: list[str] = []
+        for i, entry in enumerate(self.entries):
+            lines.append(f"entries[{i}] ({entry.pos or 'unknown'}):")
+            for j, sense in enumerate(entry.senses):
+                lines.append(f"  {i}.{j} {sense.definition}")
+                for k, sub in enumerate(sense.subsenses):
+                    lines.append(f"    {i}.{j}.{k} {sub.definition}")
+        return "\n".join(lines)
+
 
 class MeaningIndex(ValueObject):
     """Where a meaning is in a word: its entry, sense, and subsense if it is one. "1.0.2" in the LLM's answer."""

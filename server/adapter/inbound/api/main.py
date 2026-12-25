@@ -17,7 +17,13 @@ from adapter.inbound.api.security import create_mcp_auth
 from adapter.inbound.mcp.server import create_server
 from adapter.outbound.mongodb.connection import DATABASE_NAME, get_mongodb_client
 from adapter.outbound.mongodb.indexes import ensure_all_indexes
-from bootstrap.api import build_publish_service, build_vocabulary_service, get_nlp, shared_job_queue
+from bootstrap.api import (
+    build_dictionary_service,
+    build_publish_service,
+    build_vocabulary_service,
+    get_nlp,
+    shared_job_queue,
+)
 from utils.logging import setup_structured_logging
 
 # Set up structured JSON logging
@@ -78,7 +84,11 @@ def create_mcp_app():
         raise RuntimeError("MongoDB is unavailable, so /mcp cannot start")
     db = client[DATABASE_NAME]
     server = create_server(
-        build_vocabulary_service(db), build_publish_service(db), os.environ["WEB_URL"].rstrip("/"), auth=auth
+        build_vocabulary_service(db),
+        build_dictionary_service(db),
+        build_publish_service(db),
+        os.environ["WEB_URL"].rstrip("/"),
+        auth=auth,
     )
     return server.http_app(path="/mcp")
 
