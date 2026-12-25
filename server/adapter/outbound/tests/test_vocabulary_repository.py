@@ -132,18 +132,29 @@ class TestIndexes:
 
 
 class TestRead:
-    def test_get_at_asks_for_the_place(self):
+    def test_the_duplicate_of_a_word_in_an_article_is_at_the_same_place(self):
         repo, words = _repo()
         words.find_one.return_value = WORD_DOC
 
-        assert repo.get_at("u1", "a1", "vocab-7").id == "w1"
+        assert repo.find_duplicate(_word()).id == "w1"
         words.find_one.assert_called_once_with({"user_id": "u1", "article_id": "a1", "span_id": "vocab-7"})
 
-    def test_nothing_saved_at_the_place(self):
+    def test_the_duplicate_of_a_word_met_outside_opad_has_the_same_lemma_and_sentence(self):
+        repo, words = _repo()
+        words.find_one.return_value = {**WORD_DOC, "article_id": None, "span_id": None}
+
+        outside = _word().model_copy(update={"article_id": None, "span_id": None})
+
+        assert repo.find_duplicate(outside).id == "w1"
+        words.find_one.assert_called_once_with(
+            {"user_id": "u1", "article_id": None, "language": "German", "lemma": "Zug", "sentence": "Der Zug fährt."}
+        )
+
+    def test_nothing_saved_before(self):
         repo, words = _repo()
         words.find_one.return_value = None
 
-        assert repo.get_at("u1", "a1", "vocab-7") is None
+        assert repo.find_duplicate(_word()) is None
         assert repo.get("w1") is None
 
     def test_find_asks_for_what_is_given_newest_first(self):
@@ -179,7 +190,7 @@ class TestRead:
         words.aggregate.side_effect = PyMongoError("down")
 
         assert repo.get("w1") is None
-        assert repo.get_at("u1", "a1", "vocab-7") is None
+        assert repo.find_duplicate(_word()) is None
         assert repo.find("u1") == []
         assert repo.find_lemmas("u1", "German") == []
 

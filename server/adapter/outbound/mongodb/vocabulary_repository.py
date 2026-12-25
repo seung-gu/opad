@@ -34,8 +34,8 @@ class MongoVocabularyRepository:
         from adapter.outbound.mongodb.indexes import create_index_safe
 
         try:
-            # One word per place. Words saved before the words of an article had span ids have none,
-            # so only the words with one are held to it
+            # One word per place. Words met outside OPAD have no span id, nor do words saved before the
+            # words of an article had them, so only the words with one are held to it
             create_index_safe(
                 self.words,
                 [("user_id", 1), ("article_id", 1), ("span_id", 1)],
@@ -65,11 +65,14 @@ class MongoVocabularyRepository:
             return None
         return _to_word(doc) if doc else None
 
-    def get_at(self, user_id: str, article_id: str, span_id: str) -> SavedWord | None:
+    def find_duplicate(self, word: SavedWord) -> SavedWord | None:
+        # A word met outside OPAD has no place in an article
+        same = {"article_id", "span_id"} if word.span_id else {"article_id", "language", "lemma", "sentence"}
+        query = word.model_dump(include={"user_id"} | same)
         try:
-            doc = self.words.find_one({"user_id": user_id, "article_id": article_id, "span_id": span_id})
+            doc = self.words.find_one(query)
         except PyMongoError as e:
-            logger.exception("Failed to get saved word", extra={"articleId": article_id, "error": str(e)})
+            logger.exception("Failed to find a duplicate word", extra={"lemma": word.lemma, "error": str(e)})
             return None
         return _to_word(doc) if doc else None
 

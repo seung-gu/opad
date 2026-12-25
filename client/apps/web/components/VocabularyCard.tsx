@@ -234,12 +234,14 @@ export default function VocabularyCard(props: Readonly<VocabularyCardProps>) {
   if (card) {
     const meanings = new Set(card.words.map(meaningOf))
     // A sentence saved twice with the same meaning (it is in two articles) is shown once, as last saved
-    const examples = card.words.filter(
-      (w, i) =>
-        card.words.findIndex(
-          (other) => other.sentence === w.sentence && meaningOf(other) === meaningOf(w),
-        ) === i,
-    )
+    const savedLike = (w: (typeof card.words)[number]) =>
+      card.words.filter(
+        (other) => other.sentence === w.sentence && meaningOf(other) === meaningOf(w),
+      )
+    const examples = card.words.filter((w) => savedLike(w)[0] === w)
+    // The one shown may have been saved outside OPAD, and an earlier one from an article: link to that
+    const articleOf = (w: (typeof card.words)[number]) =>
+      savedLike(w).find((other) => other.article_id)?.article_id
     const cardDetails = (
       <>
         {forms && <p className="text-[12px] text-text-dim">{forms}</p>}
@@ -255,10 +257,12 @@ export default function VocabularyCard(props: Readonly<VocabularyCardProps>) {
                     {o.sentence}
                   </p>
                   <div className="flex items-baseline justify-between gap-3 text-[12px]">
-                    <Link href={`/articles/${o.article_id}`} className="text-accent">
-                      View in article
-                    </Link>
-                    <span className="text-text-dim">
+                    {articleOf(o) && (
+                      <Link href={`/articles/${articleOf(o)}`} className="text-accent">
+                        View in article
+                      </Link>
+                    )}
+                    <span className="ml-auto text-text-dim">
                       {new Date(o.created_at).toLocaleDateString()}
                     </span>
                   </div>

@@ -106,6 +106,35 @@ describe('VocabularyCard examples', () => {
   })
 })
 
+describe('VocabularyCard links', () => {
+  it('links an example to its article, and has no link for a word met outside OPAD', () => {
+    const abschneiden = card(SENSES, ['to cut off', 'to shorten'])
+    abschneiden.words[1].article_id = null
+    render(<VocabularyCard card={abschneiden} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Examples +' }))
+
+    expect(screen.getAllByText('Er schneidet gut ab.')).toHaveLength(2)
+    const [link, ...others] = screen.getAllByRole('link', { name: 'View in article' })
+    expect(link).toHaveAttribute('href', '/articles/a0')
+    expect(others).toHaveLength(0)
+  })
+
+  it('keeps the link when the same sentence was saved again outside OPAD', () => {
+    const abschneiden = card(SENSES, ['to cut off', 'to cut off'])
+    abschneiden.words[0].article_id = null
+    render(<VocabularyCard card={abschneiden} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Examples +' }))
+
+    expect(screen.getAllByText('Er schneidet gut ab.')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'View in article' })).toHaveAttribute(
+      'href',
+      '/articles/a1',
+    )
+  })
+})
+
 describe('VocabularyCard of one saved word', () => {
   const word: SavedWord = {
     id: 'w1',

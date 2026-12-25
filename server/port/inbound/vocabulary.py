@@ -14,14 +14,15 @@ class VocabularyServicePort(ABC):
         self,
         user_id: str,
         lookup: WordLookup,
-        article_id: str,
+        article_id: str | None,
         form: str,
         sentence: str,
-        span_id: str,
+        span_id: str | None,
     ) -> SavedWord:
         """Save a looked-up word at the place it occurred. Returns the saved word.
 
-        Saving at the same place of the article again replaces the word saved there.
+        Saving at the same place again replaces the word saved there. A word met outside OPAD has no
+        article_id and span_id; its place is its lemma and sentence.
         Raises DomainError when the store fails.
         """
 

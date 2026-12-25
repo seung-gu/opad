@@ -127,13 +127,14 @@ CardUnit = Literal["entry", "sense"]
 class SavedWord(Entity):
     """A word a learner saved, at the place it occurred: its entry in the dictionary and the sense it has there.
 
-    One per place: saving at the same place (user, article, span) again replaces it.
+    One per place: saving at the same place again replaces it. The place is the user, article and span,
+    or for a word met outside OPAD, which has neither, the user, the lemma and the sentence.
     """
 
     user_id: str
     language: str
-    article_id: str
-    span_id: str | None = None  # None only on words saved before the words of an article had span ids
+    article_id: str | None = None  # None when the word was met outside OPAD, e.g. in a book
+    span_id: str | None = None  # None outside OPAD, and on words saved before the words of an article had span ids
     form: str  # the word as it is written in the sentence
     sentence: str
     lemma: str
