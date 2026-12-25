@@ -41,8 +41,10 @@ class SavedWordResponse(BaseModel):
 
     id: str
     language: str
-    article_id: str
-    span_id: str | None = Field(None, description="None only on words saved before spans had IDs")
+    article_id: str | None = Field(None, description="None when the word was met outside OPAD")
+    span_id: str | None = Field(
+        None, description="None when the word was met outside OPAD, and on words saved before spans had IDs"
+    )
     form: str
     sentence: str
     lemma: str
@@ -63,7 +65,7 @@ class CardWordResponse(BaseModel):
     """One saved word of a card, without what the card already has of it."""
 
     id: str
-    article_id: str
+    article_id: str | None = Field(None, description="None when the word was met outside OPAD")
     sentence: str
     sense: str
     subsense: str | None = None

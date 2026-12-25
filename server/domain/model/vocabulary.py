@@ -71,6 +71,17 @@ class Word(ValueObject):
     entries: tuple[Entry, ...] = ()
     origin: Origin
 
+    def numbered_meanings(self) -> str:
+        """The word's entries, senses and subsenses, numbered X.Y and X.Y.Z: a MeaningIndex to read off, not count."""
+        lines: list[str] = []
+        for i, entry in enumerate(self.entries):
+            lines.append(f"entries[{i}] ({entry.pos or 'unknown'}):")
+            for j, sense in enumerate(entry.senses):
+                lines.append(f"  {i}.{j} {sense.definition}")
+                for k, sub in enumerate(sense.subsenses):
+                    lines.append(f"    {i}.{j}.{k} {sub.definition}")
+        return "\n".join(lines)
+
 
 class MeaningIndex(ValueObject):
     """Where a meaning is in a word: its entry, sense, and subsense if it is one. "1.0.2" in the LLM's answer."""
@@ -127,13 +138,14 @@ CardUnit = Literal["entry", "sense"]
 class SavedWord(Entity):
     """A word a learner saved, at the place it occurred: its entry in the dictionary and the sense it has there.
 
-    One per place: saving at the same place (user, article, span) again replaces it.
+    One per place: saving at the same place again replaces it. The place is the user, article and span,
+    or for a word met outside OPAD, which has neither, the user, the lemma and the sentence.
     """
 
     user_id: str
     language: str
-    article_id: str
-    span_id: str | None = None  # None only on words saved before the words of an article had span ids
+    article_id: str | None = None  # None when the word was met outside OPAD, e.g. in a book
+    span_id: str | None = None  # None outside OPAD, and on words saved before the words of an article had span ids
     form: str  # the word as it is written in the sentence
     sentence: str
     lemma: str

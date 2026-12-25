@@ -1,4 +1,9 @@
-"""MCP server: the writing guide, known words and publishing, for the agents and for outside writers.
+"""MCP server: the writing guide, known words, publishing, and looking words up and saving them, for
+the agents and for outside writers.
+
+look_up_words and save_words do what the web's lookup and save do, but the caller, such as Claude on
+claude.ai, finds the lemma and picks the meaning itself. It sends the whole lookup back to save it,
+as the web does, so a word is on the same card wherever it was saved.
 
 Agents in the worker reach the server in-process. MCP clients such as claude.ai reach it at /mcp on
 the API, after signing in through AuthKit.
@@ -7,6 +12,7 @@ The tools call services through their inbound ports, except get_guide: the guide
 code with no I/O, so it calls GUIDE directly.
 """
 
+import asyncio
 from typing import Annotated, Any, Literal, TypeAlias
 
 from fastmcp import Context, FastMCP
@@ -15,16 +21,18 @@ from fastmcp.server.auth import AuthProvider
 from fastmcp.server.dependencies import get_access_token
 from pydantic import Field
 
+from adapter.inbound.mcp.models import LookUpWordResponse, SaveWordRequest
 from domain.model.article import SourceInfo
 from domain.model.cefr import Level
-from domain.model.errors import ArticleRejectedError
+from domain.model.errors import ArticleRejectedError, DomainError
 from domain.model.guide import GUIDE, Stage
 from domain.model.language import LANGUAGES
+from port.inbound.dictionary import DictionaryServicePort
 from port.inbound.publish import PublishServicePort
 from port.inbound.vocabulary import VocabularyServicePort
 
 READ_ONLY = {"readOnlyHint": True}
-# Adds an article each time; changes nothing already saved
+# Adds to what the learner has saved; deletes nothing
 WRITES = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
 # Only the supported names: "Deutsch" or "de" would save an article and words no lookup finds.
 # Type checkers cannot read a Literal built from LANGUAGES; pydantic can, and lists the names.
@@ -60,6 +68,7 @@ def _user_id(ctx: Context) -> str | None:
 
 def create_server(
     vocabulary: VocabularyServicePort,
+    dictionary: DictionaryServicePort,
     publish: PublishServicePort,
     web_url: str,
     auth: AuthProvider | None = None,
@@ -99,7 +108,7 @@ def create_server(
 
     @mcp.tool(annotations=WRITES)
     def publish_article(
-        title: Annotated[str, Field(min_length=1, max_length=100, description="The article's title, as plain text")],
+        title: Annotated[str, Field(min_length=1, max_length=300, description="The article's title, as plain text")],
         content: Annotated[str, Field(description="The article in Markdown, without its title")],
         language: Language,
         ctx: Context,
@@ -118,5 +127,57 @@ def create_server(
         except ArticleRejectedError as e:
             raise ToolError("Not saved. Fix this and publish again: " + " ".join(e.issues))
         return f"{web_url}/articles/{article.id}"
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def look_up_words(
+        # The pronoun is kept because the web's lookup keeps it: without it the word would be on another card
+        lemmas: Annotated[
+            list[str],
+            Field(
+                min_length=1,
+                max_length=30,
+                description="The whole word, verb or idiom each marked word belongs to, in its dictionary form: "
+                "zur Verfügung stehen, not Verfügung. Write a verb used with a reflexive pronoun in the sentence "
+                "with that pronoun: sich beeilen, not beeilen",
+            ),
+        ],
+        language: Annotated[Language, Field(description="Language of the words")],
+    ) -> list[LookUpWordResponse]:
+        """Return the words as the dictionary has them, with all their meanings. One it does not have is left out."""
+        words = await asyncio.gather(*(dictionary.find(lemma, language) for lemma in lemmas))
+        return [LookUpWordResponse(word=word, meanings=word.numbered_meanings()) for word in words if word]
+
+    @mcp.tool(annotations=WRITES)
+    def save_words(
+        words: Annotated[list[SaveWordRequest], Field(min_length=1, max_length=30)], ctx: Context
+    ) -> list[str]:
+        """Save words to the learner's OPAD vocabulary, each with the sentence they met it in.
+
+        From a photo, take the underlined words that are in a complete sentence. Skip grammar marks
+        and crossed-out words. Pick each meaning from look_up_words. First show the learner the words
+        with their sentences and meanings, and what you left out. Save once they confirm.
+
+        Returns the meaning each word was saved with. If one is not the meaning you picked, save that
+        word again: it replaces the first.
+        """
+        user_id = _user_id(ctx)
+
+        def save(met: SaveWordRequest) -> str:
+            if met.word not in met.sentence:
+                return f"{met.word}: not saved. The sentence does not have it"
+            if met.lookup.word.language not in LANGUAGES:
+                return f"{met.word}: not saved. Its language is one of {', '.join(LANGUAGES)}"
+            # find_known_words goes by level, so a word without one would never reach an article
+            if met.lookup.level is None:
+                return f"{met.word}: not saved. Add its CEFR level to the lookup"
+            try:
+                saved = vocabulary.save(
+                    user_id, met.lookup, article_id=None, form=met.word, sentence=met.sentence, span_id=None
+                )
+            except DomainError as e:
+                return f"{met.word}: not saved. {e}"
+            return f"{saved.lemma}: {saved.meaning}"
+
+        return [save(met) for met in words]
 
     return mcp

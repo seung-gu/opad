@@ -432,8 +432,11 @@ export interface components {
          * @description One saved word of a card, without what the card already has of it.
          */
         CardWordResponse: {
-            /** Article Id */
-            article_id: string;
+            /**
+             * Article Id
+             * @description None when the word was met outside OPAD
+             */
+            article_id?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -809,8 +812,11 @@ export interface components {
          * @description A saved word: its entry in the dictionary, the sense it has in its sentence, and where it was saved.
          */
         SavedWordResponse: {
-            /** Article Id */
-            article_id: string;
+            /**
+             * Article Id
+             * @description None when the word was met outside OPAD
+             */
+            article_id?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -839,7 +845,7 @@ export interface components {
             sentence: string;
             /**
              * Span Id
-             * @description None only on words saved before spans had IDs
+             * @description None when the word was met outside OPAD, and on words saved before spans had IDs
              */
             span_id?: string | null;
             /**

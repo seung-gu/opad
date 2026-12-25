@@ -219,6 +219,17 @@ class TestGetVocabulariesList(VocabularyRouteTest):
         self.assertEqual(set(word), {"id", "article_id", "sentence", "sense", "subsense", "created_at"})
         self.assertEqual((word["sentence"], word["sense"]), ("Ein Satz mit Bank.", "bench"))
 
+    def test_a_word_met_outside_opad_is_in_the_cards_without_an_article(self):
+        self.save()
+        VocabularyService(self.repo).save(USER_ID, WordLookup(word=BANK), None, "Bank", "Die Bank ist frei.", None)
+
+        [card] = self.cards()
+
+        self.assertEqual(
+            [(w["article_id"], w["sentence"]) for w in card["words"]],
+            [(None, "Die Bank ist frei."), ("article-1", "Ein Satz mit Bank.")],
+        )
+
     def test_a_sense_and_a_subsense_of_one_entry_are_one_card(self):
         self.save(ZUG, index={"sense": 0, "subsense": 0}, article_id="article-1")
         self.save(ZUG, index={"sense": 1}, article_id="article-2")

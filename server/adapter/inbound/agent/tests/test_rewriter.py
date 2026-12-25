@@ -17,6 +17,7 @@ from adapter.outbound.fake.vocabulary_repository import FakeVocabularyRepository
 from domain.model.article import Article, ArticleInputs, ArticleStatus
 from domain.model.guide import GUIDE
 from domain.model.vocabulary import Entry, Origin, Sense, Word, WordLookup
+from services.dictionary_service import DictionaryService
 from services.publish_service import PublishService
 from services.vocabulary_service import VocabularyService
 
@@ -64,7 +65,7 @@ def server():
     word = Word(language="German", lemma="Haus", entries=(entry,), origin=Origin(source="api"))
     lookup = WordLookup(word=word, level="A1")
     service.save("u1", lookup, "a1", "Haus", "", "span-1")
-    return create_server(service, PublishService(FakeArticleRepository()), "")
+    return create_server(service, DictionaryService(None, None), PublishService(FakeArticleRepository()), "")
 
 
 def _run(server, *steps, user_id: str | None = "u1"):

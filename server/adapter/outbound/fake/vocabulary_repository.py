@@ -17,10 +17,13 @@ class FakeVocabularyRepository:
         word = self.store.get(word_id)
         return word.model_copy(deep=True) if word else None
 
-    def get_at(self, user_id: str, article_id: str, span_id: str) -> SavedWord | None:
-        for word in self.store.values():
-            if word.user_id == user_id and word.article_id == article_id and word.span_id == span_id:
-                return word.model_copy(deep=True)
+    def find_duplicate(self, word: SavedWord) -> SavedWord | None:
+        same = ("user_id", "article_id", "span_id")
+        if not word.span_id:  # met outside OPAD
+            same = ("user_id", "article_id", "language", "lemma", "sentence")
+        for other in self.store.values():
+            if all(getattr(other, field) == getattr(word, field) for field in same):
+                return other.model_copy(deep=True)
         return None
 
     def find(
