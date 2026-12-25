@@ -1948,7 +1948,7 @@ Consistent empty state display:
 
 #### VocabularyCard (`client/apps/web/components/VocabularyCard.tsx`)
 Shows one vocabulary card in two layouts:
-- **Grid card** (vocabulary page, `card`): the headword with its article and IPA phonetics, POS, CEFR level and how many times it was saved, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the saved words (the meaning in that sentence, the sentence, "View in article" when it came from one, date; a sentence saved twice with the same meaning is listed once), and the source line in small, faint type.
+- **Grid card** (vocabulary page, `card`): the headword with its article and IPA phonetics, POS, CEFR level and how many times it was saved, the word forms, the senses and subsenses met in articles (numbered as in the dictionary) with the others behind an "Other senses" button, a collapsible list of the saved words (the sentence, "View in article" when it came from one, date; a sentence saved twice with the same meaning is listed once), and the source line in small, faint type.
 - **List row** (article page, `word`): the meaning picked in that sentence, the word forms, a collapsible list of the sentence and the dictionary's examples, and the source line.
 - The source line links Wiktionary and the CC BY-SA license when `origin.source` is `api`.
 

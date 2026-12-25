@@ -230,7 +230,7 @@ export default function VocabularyCard(props: Readonly<VocabularyCardProps>) {
   )
 
   // Grid card used on the vocabulary page: the senses met in a sentence, the other senses of the
-  // entry behind a button, and every place the word was saved with what it means there
+  // entry behind a button, and every place the word was saved
   if (card) {
     const meanings = new Set(card.words.map(meaningOf))
     // A sentence saved twice with the same meaning (it is in two articles) is shown once, as last saved
@@ -252,7 +252,6 @@ export default function VocabularyCard(props: Readonly<VocabularyCardProps>) {
             <ul className="mt-1 space-y-2">
               {examples.map((o) => (
                 <li key={o.id}>
-                  <p className="text-[13px] text-foreground">{meaningOf(o)}</p>
                   <p className="font-serif text-[14px] italic leading-relaxed text-text-dim">
                     {o.sentence}
                   </p>
